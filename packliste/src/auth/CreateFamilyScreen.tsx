@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { styled } from "next-yak";
-import { Card, Stack, Row, Muted } from "../components/ui/Layout";
+import { Card, Stack, Row, Muted, Note } from "../components/ui/Layout";
 import { Button } from "../components/ui/Button";
 import { Input, Textarea, Field, FieldLabel } from "../components/ui/Input";
 import { useDataProvider } from "../data/DataProviderContext";
+import { useCloud } from "../cloud/CloudContext";
 import { PRESET_LABELS } from "../labels";
 import type { PresetKey } from "../types";
 import { colors, radii } from "../theme.yak";
@@ -68,8 +69,11 @@ const PresetMeta = styled.div`
 
 const PRESET_KEYS: PresetKey[] = ["beach", "ski", "city", "empty"];
 
-export function CreateFamilyScreen() {
+export function CreateFamilyScreen({ onCancel }: { onCancel?: () => void }) {
   const provider = useDataProvider();
+  const cloud = useCloud();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [familyName, setFamilyName] = useState("");
   const [personsRaw, setPersonsRaw] = useState("");
@@ -80,8 +84,17 @@ export function CreateFamilyScreen() {
     .map((s) => s.trim())
     .filter(Boolean);
 
-  function finish() {
-    provider.createFamily(familyName, personNames, presetKey);
+  async function finish() {
+    setError(null);
+    setBusy(true);
+    try {
+      const id = provider.createFamily(familyName, personNames, presetKey);
+      if (cloud.enabled) await cloud.uploadFamily(id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -90,6 +103,10 @@ export function CreateFamilyScreen() {
         {step > 1 ? (
           <Button $variant="ghost" $size="sm" onClick={() => setStep(((step - 1) as 1 | 2 | 3))}>
             ← Zurück
+          </Button>
+        ) : onCancel ? (
+          <Button $variant="ghost" $size="sm" onClick={onCancel}>
+            Abbrechen
           </Button>
         ) : (
           <span />
@@ -175,11 +192,79 @@ export function CreateFamilyScreen() {
               );
             })}
           </PresetGrid>
-          <Button $block onClick={finish}>
-            Familie anlegen
+          {error && <Note role="alert">{error}</Note>}
+          <Button $block onClick={finish} disabled={busy}>
+            {busy ? "Wird angelegt …" : "Familie anlegen"}
           </Button>
         </Stack>
       )}
+    </Screen>
+  );
+}
+
+/**
+ * Signed in, but no family to open: create one, or take over a family that
+ * so far lived only in this browser (from before the login existed).
+ */
+export function FamilySetup() {
+  const provider = useDataProvider();
+  const cloud = useCloud();
+  const inAccount = new Set(cloud.families.map((f) => f.id));
+  const localOnly = provider.listFamilies().filter((f) => !inAccount.has(f.id));
+  // Decided once: creating a family adds a local one for a moment, which
+  // must not flip the screen to the list mid-upload.
+  const [creating, setCreating] = useState(localOnly.length === 0);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const cancel = cloud.creating ? () => cloud.setCreating(false) : undefined;
+
+  if (creating) {
+    return <CreateFamilyScreen onCancel={localOnly.length > 0 ? () => setCreating(false) : cancel} />;
+  }
+
+  async function upload(id: string) {
+    setError(null);
+    setBusyId(id);
+    try {
+      await cloud.uploadFamily(id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <Screen>
+      <Stack $gap={14}>
+        <div>
+          <StepHint>Willkommen</StepHint>
+          <StepTitle>Packliste in dein Konto übernehmen?</StepTitle>
+          <Muted>
+            Auf diesem Gerät gibt es Daten aus der Zeit vor dem Login. Übernimm sie in dein Konto —
+            danach sind sie auf jedem Gerät da und du kannst andere einladen.
+          </Muted>
+        </div>
+        {localOnly.map((f) => (
+          <Card key={f.id}>
+            <Row $align="center" style={{ justifyContent: "space-between" }}>
+              <strong>{f.name}</strong>
+              <Button $size="sm" disabled={busyId !== null} onClick={() => upload(f.id)}>
+                {busyId === f.id ? "Wird übernommen …" : "Übernehmen"}
+              </Button>
+            </Row>
+          </Card>
+        ))}
+        {error && <Note role="alert">{error}</Note>}
+        <Button $block $variant="secondary" onClick={() => setCreating(true)}>
+          Stattdessen neue Familie anlegen
+        </Button>
+        {cancel && (
+          <Button $block $variant="ghost" onClick={cancel}>
+            Abbrechen
+          </Button>
+        )}
+      </Stack>
     </Screen>
   );
 }

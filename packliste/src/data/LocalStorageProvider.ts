@@ -10,14 +10,14 @@ import type {
   TripItem,
   User,
 } from "../types";
-import { K, STORAGE_PREFIX } from "./keys";
+import { K, STORAGE_PREFIX, SYNC_PREFIX } from "./keys";
 import {
   calculateQuantity,
   formatInitials,
   generateTripItems,
   matchKey,
 } from "./derive";
-import type { CreateTripParams, DataProvider, SyncStatus } from "./DataProvider";
+import type { CreateTripParams, DataProvider } from "./DataProvider";
 import { DEFAULT_CONDITION_KEYS, TEMPLATE_PRESETS } from "../defaults";
 import { CONDITION_LABELS, PERSON_COLORS, categoryIcon } from "../labels";
 
@@ -79,14 +79,6 @@ function normalizePackingItem(raw: unknown): PackingItem {
 
 export class LocalStorageProvider implements DataProvider {
   private listeners = new Set<() => void>();
-  /**
-   * Wenn true, überspringt notify() das Setzen von lastChangedAt. Wird
-   * verwendet, wenn der SyncManager Remote-Snapshots anwendet — der
-   * lastChangedAt-Timestamp soll dann aus dem Snapshot kommen, nicht
-   * "jetzt" sein, sonst würde unser nächster Push den remote-state
-   * fälschlich als "lokal geändert" markieren.
-   */
-  private skipLastChangedOnNotify = false;
 
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
@@ -95,57 +87,116 @@ export class LocalStorageProvider implements DataProvider {
     };
   }
 
+  /** A data change of the current family: marks it for the next upload. */
   private notify(): void {
-    if (!this.skipLastChangedOnNotify) {
-      localStorage.setItem(K.lastChangedAt, JSON.stringify(nowIso()));
-    }
+    const familyId = read<string | null>(K.currentFamilyId, null);
+    if (familyId) write(K.familyChangedAt(familyId), nowIso());
+    this.emit();
+  }
+
+  /** Login, family switch, member cache: nothing to upload. */
+  private emit(): void {
     for (const fn of this.listeners) fn();
   }
 
-  // ---------- Sync-Metadaten ----------
-  getLastChangedAt(): string | null {
-    return read<string | null>(K.lastChangedAt, null);
-  }
-  getLastPushedAt(): string | null {
-    return read<string | null>(K.lastPushedAt, null);
-  }
-  setLastPushedAt(iso: string): void {
-    write(K.lastPushedAt, iso);
-  }
-  getLastPulledAt(): string | null {
-    return read<string | null>(K.lastPulledAt, null);
-  }
-  setLastPulledAt(iso: string): void {
-    write(K.lastPulledAt, iso);
-  }
-  getSyncCode(): string | null {
-    return read<string | null>(K.syncCode, null);
-  }
-  setSyncCode(code: string | null): void {
-    if (code === null) remove(K.syncCode);
-    else write(K.syncCode, code);
-    this.notify();
+  // ---------- Sync ----------
+  listFamilies(): Family[] {
+    return read<Family[]>(K.families, []);
   }
 
-  applyRemoteSnapshot(json: string): void {
-    this.skipLastChangedOnNotify = true;
-    try {
-      this.importSnapshot(json);
-      // lastChangedAt wird in importSnapshot nicht angefasst (wegen Flag).
-      // Wir lesen den Snapshot-Timestamp und setzen ihn explizit:
+  getFamilyChangedAt(familyId: string): string | null {
+    return read<string | null>(K.familyChangedAt(familyId), null);
+  }
+
+  getFamilySyncedAt(familyId: string): string | null {
+    return read<string | null>(K.familySyncedAt(familyId), null);
+  }
+
+  setFamilySyncedAt(familyId: string, iso: string): void {
+    write(K.familySyncedAt(familyId), iso);
+  }
+
+  exportFamilyData(familyId: string): Record<string, unknown> {
+    const data: Record<string, unknown> = {};
+    // Members come from the server, never from another browser's copy.
+    const skip = K.members(familyId);
+    for (const key of this.familyKeys(familyId)) {
+      if (key === skip) continue;
+      const raw = localStorage.getItem(key);
+      if (raw == null) continue;
       try {
-        const parsed = JSON.parse(json) as { data?: Record<string, string | null> };
-        const remoteChanged = parsed.data?.[K.lastChangedAt];
-        if (typeof remoteChanged === "string") {
-          localStorage.setItem(K.lastChangedAt, JSON.stringify(remoteChanged));
-        }
+        data[key] = JSON.parse(raw);
       } catch {
-        // ignore
+        data[key] = raw;
       }
-      this.setLastPulledAt(nowIso());
-    } finally {
-      this.skipLastChangedOnNotify = false;
     }
+    return data;
+  }
+
+  applyFamilyData(
+    familyId: string,
+    name: string,
+    data: Record<string, unknown>,
+    changedAt: string | null,
+  ): void {
+    const keep = K.members(familyId);
+    for (const key of this.familyKeys(familyId)) {
+      if (key !== keep) localStorage.removeItem(key);
+    }
+    // Only keys of this family and its own trips: a snapshot must not be
+    // able to overwrite another family or the login.
+    const incomingTrips = data?.[K.trips(familyId)];
+    const tripKeys = new Set(
+      (Array.isArray(incomingTrips) ? (incomingTrips as Trip[]) : []).map((t) => K.tripItems(t.id)),
+    );
+    for (const [key, value] of Object.entries(data ?? {})) {
+      if (!key.startsWith(K.familyPrefix(familyId)) && !tripKeys.has(key)) continue;
+      if (key === keep) continue;
+      localStorage.setItem(key, JSON.stringify(value));
+    }
+    this.upsertFamilyEntry(familyId, name);
+    if (changedAt) {
+      write(K.familyChangedAt(familyId), changedAt);
+      write(K.familySyncedAt(familyId), changedAt);
+    }
+    this.emit();
+  }
+
+  removeLocalFamily(familyId: string): void {
+    for (const key of this.familyKeys(familyId)) localStorage.removeItem(key);
+    remove(K.familyChangedAt(familyId));
+    remove(K.familySyncedAt(familyId));
+    write(K.families, this.listFamilies().filter((f) => f.id !== familyId));
+    if (read<string | null>(K.currentFamilyId, null) === familyId) remove(K.currentFamilyId);
+    this.emit();
+  }
+
+  setMembers(familyId: string, members: Member[]): void {
+    write(K.members(familyId), members);
+    this.emit();
+  }
+
+  private upsertFamilyEntry(familyId: string, name: string): void {
+    const families = this.listFamilies();
+    const idx = families.findIndex((f) => f.id === familyId);
+    if (idx < 0) families.push({ id: familyId, name, createdAt: nowIso() });
+    else families[idx] = { ...families[idx], name };
+    write(K.families, families);
+  }
+
+  /** All storage keys that belong to one family, including its trips' items. */
+  private familyKeys(familyId: string): string[] {
+    const keys: string[] = [];
+    const prefix = K.familyPrefix(familyId);
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith(prefix)) keys.push(key);
+    }
+    for (const t of read<Trip[]>(K.trips(familyId), [])) {
+      const key = K.tripItems(t.id);
+      if (localStorage.getItem(key) != null) keys.push(key);
+    }
+    return keys;
   }
 
   // ---------- Auth ----------
@@ -162,14 +213,30 @@ export class LocalStorageProvider implements DataProvider {
     user.name = trimmedName;
     user.email = trimmedEmail;
     write(K.currentUser, user);
-    this.notify();
+    this.emit();
     return user;
   }
 
   signOut(): void {
     remove(K.currentUser);
     remove(K.currentFamilyId);
-    this.notify();
+    this.emit();
+  }
+
+  /** The login comes from Supabase; the provider only mirrors it. */
+  setAuthUser(user: User | null): void {
+    const current = this.getCurrentUser();
+    if (user === null) {
+      if (!current) return;
+      remove(K.currentUser);
+      remove(K.currentFamilyId);
+    } else {
+      if (current && current.id === user.id && current.name === user.name && current.email === user.email) return;
+      // Another account on this device must not land in the previous one's family.
+      if (current && current.id !== user.id) remove(K.currentFamilyId);
+      write(K.currentUser, user);
+    }
+    this.emit();
   }
 
   updateCurrentUser(patch: Partial<Pick<User, "name" | "email">>): User {
@@ -195,7 +262,7 @@ export class LocalStorageProvider implements DataProvider {
         write(K.members(f.id), members);
       }
     }
-    this.notify();
+    this.emit();
     return next;
   }
 
@@ -209,7 +276,7 @@ export class LocalStorageProvider implements DataProvider {
 
   setCurrentFamily(familyId: string): void {
     write(K.currentFamilyId, familyId);
-    this.notify();
+    this.emit();
   }
 
   createFamily(name: string, personNames: string[], presetKey: PresetKey): string {
@@ -1003,21 +1070,13 @@ export class LocalStorageProvider implements DataProvider {
     this.notify();
   }
 
-  // ---------- Sync ----------
-  getSyncStatus(): SyncStatus {
-    return "local";
-  }
-
+  // ---------- Backup ----------
   exportSnapshot(): string {
     const data: Record<string, unknown> = {};
-    // Per-Browser-Sync-Bookkeeping nicht mit-synchronisieren — sonst
-    // würde Browser B nach einem Pull plötzlich glauben, er hätte
-    // gepusht/gepullt was Browser A getan hat.
-    const skip = new Set<string>([K.lastPushedAt, K.lastPulledAt, K.syncCode]);
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
       if (!key || !key.startsWith(STORAGE_PREFIX)) continue;
-      if (skip.has(key)) continue;
+      if (key.startsWith(SYNC_PREFIX)) continue;
       const raw = localStorage.getItem(key);
       if (raw == null) continue;
       try {
@@ -1032,51 +1091,6 @@ export class LocalStorageProvider implements DataProvider {
       data,
     };
     return JSON.stringify(snapshot, null, 2);
-  }
-
-  async shareSnapshotToRemote(): Promise<string> {
-    const json = this.exportSnapshot();
-    const res = await fetch("/api/packliste/share", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: json,
-    });
-    if (!res.ok) {
-      let msg = `HTTP ${res.status}`;
-      try {
-        const body = (await res.json()) as { error?: string };
-        if (body.error) msg = body.error;
-      } catch {
-        // ignore
-      }
-      throw new Error(msg);
-    }
-    const data = (await res.json()) as { code: string };
-    if (!data.code) throw new Error("Kein Code vom Server erhalten");
-    return data.code;
-  }
-
-  async loadSharedSnapshot(code: string): Promise<void> {
-    const cleaned = code.trim().toUpperCase().replace(/\s+/g, "");
-    if (!/^[A-Z2-9]{6}$/.test(cleaned)) {
-      throw new Error("Code muss 6 Zeichen lang sein (A-Z, 2-9)");
-    }
-    const res = await fetch(`/api/packliste/share/${cleaned}`);
-    if (res.status === 404) {
-      throw new Error("Code nicht gefunden oder abgelaufen (30 Tage TTL)");
-    }
-    if (!res.ok) {
-      let msg = `HTTP ${res.status}`;
-      try {
-        const body = (await res.json()) as { error?: string };
-        if (body.error) msg = body.error;
-      } catch {
-        // ignore
-      }
-      throw new Error(msg);
-    }
-    const json = await res.text();
-    this.importSnapshot(json);
   }
 
   importSnapshot(json: string): void {
@@ -1096,24 +1110,24 @@ export class LocalStorageProvider implements DataProvider {
     if (!snap.data || typeof snap.data !== "object") {
       throw new Error("Snapshot hat keine Daten");
     }
-    // Per-Browser-Sync-Bookkeeping NICHT löschen — sonst verliert
-    // dieser Browser beim Pull seinen Sync-Code und Push/Pull-Timestamps.
-    const preserve = new Set<string>([K.lastPushedAt, K.lastPulledAt, K.syncCode]);
+    // The login stays: with Supabase it is not this browser's to replace.
+    const preserve = new Set<string>([K.currentUser]);
     const toRemove: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
-      if (key && key.startsWith(STORAGE_PREFIX) && !preserve.has(key)) {
+      if (key && key.startsWith(STORAGE_PREFIX) && !preserve.has(key) && !key.startsWith(SYNC_PREFIX)) {
         toRemove.push(key);
       }
     }
     for (const k of toRemove) localStorage.removeItem(k);
-    // Dann die importierten Keys schreiben (preserved auch nicht überschreiben)
     for (const [key, value] of Object.entries(snap.data)) {
-      if (!key.startsWith(STORAGE_PREFIX)) continue;
-      if (preserve.has(key)) continue;
+      if (!key.startsWith(STORAGE_PREFIX) || key.startsWith(SYNC_PREFIX)) continue;
+      if (preserve.has(key) && localStorage.getItem(key) != null) continue;
       localStorage.setItem(key, JSON.stringify(value));
     }
-    this.notify();
+    // Imported data is newer than anything synced so far.
+    for (const f of this.listFamilies()) write(K.familyChangedAt(f.id), nowIso());
+    this.emit();
   }
 
   // ---------- Helpers ----------

@@ -1,13 +1,12 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { styled } from "next-yak";
-import { Download, Upload, Cloud, CloudDownload, Copy, Check, Unlink } from "lucide-react";
-import { Card, CardTitle, Stack, Row, Muted, Note } from "../components/ui/Layout";
+import { Download, Upload } from "lucide-react";
+import { Card, CardTitle, Stack, Row, Note } from "../components/ui/Layout";
 import { Button } from "../components/ui/Button";
-import { Input, Field, FieldLabel } from "../components/ui/Input";
 import { useDataProvider } from "../data/DataProviderContext";
-import { useSync } from "../data/SyncContext";
+import { useCloud } from "../cloud/CloudContext";
 import { useToast } from "../components/ui/Toast";
-import { colors, radii } from "../theme.yak";
+import { colors } from "../theme.yak";
 
 const Section = styled.div`
   h4 {
@@ -31,91 +30,12 @@ const Section = styled.div`
   }
 `;
 
-const CodeDisplay = styled.div`
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 26px;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  background: ${colors.primarySoft};
-  color: ${colors.primaryInk};
-  border: 2px dashed ${colors.primary};
-  border-radius: ${radii.sm};
-  padding: 14px 16px;
-  text-align: center;
-  user-select: all;
-`;
 
 export function InfoTab() {
   const provider = useDataProvider();
-  const sync = useSync();
+  const cloud = useCloud();
   const toast = useToast();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [generatedCode, setGeneratedCode] = useState<string | null>(null);
-  const [shareLoading, setShareLoading] = useState(false);
-  const [importCode, setImportCode] = useState("");
-  const [importLoading, setImportLoading] = useState(false);
-  const [copied, setCopied] = useState(false);
-
-  async function generateCode() {
-    setShareLoading(true);
-    setGeneratedCode(null);
-    try {
-      const code = await provider.shareSnapshotToRemote();
-      setGeneratedCode(code);
-      setCopied(false);
-      // Sync sofort aktivieren — dieser Browser ist die Quelle
-      provider.setSyncCode(code);
-      toast.show({
-        message: `Sync aktiv — Code ${code} kopieren und auf anderem Browser eintippen`,
-        duration: 8000,
-      });
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      toast.show({ message: `Upload fehlgeschlagen: ${msg}`, duration: 9000 });
-    } finally {
-      setShareLoading(false);
-    }
-  }
-
-  async function copyCode() {
-    if (!generatedCode) return;
-    try {
-      await navigator.clipboard.writeText(generatedCode);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      toast.show({ message: "Kopieren fehlgeschlagen — bitte manuell auswählen", duration: 4000 });
-    }
-  }
-
-  async function importByCode() {
-    const code = importCode.trim().toUpperCase().replace(/\s+/g, "");
-    if (!code) return;
-    if (
-      !confirm(
-        "Beim Import werden alle aktuellen lokalen Daten überschrieben. Fortfahren?",
-      )
-    ) {
-      return;
-    }
-    setImportLoading(true);
-    try {
-      await provider.loadSharedSnapshot(code);
-      // Sync aktivieren — wir sind jetzt mit dem Code verbunden
-      provider.setSyncCode(code);
-      toast.show({
-        message: "Import erfolgreich — Sync aktiv, Seite wird neu geladen",
-        duration: 3000,
-      });
-      setTimeout(() => window.location.reload(), 600);
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      toast.show({ message: `Import fehlgeschlagen: ${msg}`, duration: 9000 });
-    } finally {
-      setImportLoading(false);
-    }
-  }
-
   function exportData() {
     const json = provider.exportSnapshot();
     const blob = new Blob([json], { type: "application/json" });
@@ -225,8 +145,8 @@ export function InfoTab() {
         <CardTitle>Daten sichern / übertragen</CardTitle>
         <Section>
           <p>
-            Alle Daten liegen <strong>lokal in diesem Browser</strong>. Mit Export &amp; Import
-            kannst du sie als JSON-Datei zwischen Browsern oder Geräten übertragen.
+            Eine Sicherung aller Daten auf diesem Gerät als JSON-Datei. Importierte Familien kannst
+            du danach unter „Familie“ in dein Konto übernehmen.
           </p>
         </Section>
         <Stack $gap={8}>
@@ -261,161 +181,31 @@ export function InfoTab() {
       </Card>
 
       <Card>
-        <CardTitle>Live-Sync per Code</CardTitle>
+        <CardTitle>Login, Sync und Rechte</CardTitle>
         <Section>
-          <p>
-            Daten landen auf Cloudflare KV und werden <strong>automatisch
-            zwischen Browsern synchronisiert</strong>: Push bei jeder
-            Änderung (1,5 s Debounce), Pull beim Tab-Wechsel + alle 30 s.
-            "Last-Write-Wins" bei gleichzeitigen Edits — verschwindet nach
-            30 Tagen Inaktivität.
-          </p>
-        </Section>
-        {sync.code ? (
-          <Stack $gap={10}>
-            <Note>
-              ✓ Sync aktiv mit Code <strong>{sync.code}</strong>.
-              {sync.status === "error" && sync.error && (
-                <> Fehler: {sync.error}</>
-              )}
-            </Note>
-            <Row $gap={8} $wrap>
-              <Button
-                $variant="secondary"
-                $size="sm"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(sync.code!);
-                    toast.show({ message: "Code kopiert", duration: 2000 });
-                  } catch {
-                    toast.show({ message: "Kopieren fehlgeschlagen", duration: 3000 });
-                  }
-                }}
-              >
-                <Copy size={14} /> Code kopieren
-              </Button>
-              <Button
-                $variant="secondary"
-                $size="sm"
-                onClick={async () => {
-                  const url = `${window.location.origin}${window.location.pathname}#/join/${sync.code}`;
-                  try {
-                    await navigator.clipboard.writeText(url);
-                    toast.show({ message: "Direkt-Link kopiert", duration: 2500 });
-                  } catch {
-                    toast.show({ message: "Kopieren fehlgeschlagen", duration: 3000 });
-                  }
-                }}
-              >
-                <Copy size={14} /> Direkt-Link
-              </Button>
-              <Button
-                $variant="danger"
-                $size="sm"
-                onClick={() => {
-                  if (
-                    confirm(
-                      "Sync trennen? Daten bleiben lokal erhalten, werden aber nicht mehr abgeglichen.",
-                    )
-                  ) {
-                    provider.setSyncCode(null);
-                    toast.show({ message: "Sync getrennt", duration: 3000 });
-                  }
-                }}
-              >
-                <Unlink size={14} /> Trennen
-              </Button>
-            </Row>
-          </Stack>
-        ) : (
-          <Stack $gap={10}>
-            <Stack $gap={8}>
-              <Muted style={{ fontSize: 12, fontWeight: 600 }}>
-                Auf diesem Browser starten → Code erzeugen
-              </Muted>
-              <Button onClick={generateCode} disabled={shareLoading}>
-                <Cloud size={16} />
-                {shareLoading ? "Wird hochgeladen …" : "Code erzeugen"}
-              </Button>
-              {generatedCode && (
-                <Stack $gap={6}>
-                  <CodeDisplay aria-label="Geteilter Code">{generatedCode}</CodeDisplay>
-                  <Row $gap={8}>
-                    <Button
-                      $variant="secondary"
-                      $size="sm"
-                      onClick={copyCode}
-                      style={{ flex: 1 }}
-                    >
-                      {copied ? <Check size={14} /> : <Copy size={14} />}
-                      {copied ? "Kopiert" : "Code kopieren"}
-                    </Button>
-                    <Button
-                      $variant="secondary"
-                      $size="sm"
-                      onClick={async () => {
-                        const url = `${window.location.origin}${window.location.pathname}#/join/${generatedCode}`;
-                        try {
-                          await navigator.clipboard.writeText(url);
-                          toast.show({ message: "Direkt-Link kopiert", duration: 2500 });
-                        } catch {
-                          toast.show({ message: "Kopieren fehlgeschlagen", duration: 3000 });
-                        }
-                      }}
-                      style={{ flex: 1 }}
-                    >
-                      <Copy size={14} /> Direkt-Link
-                    </Button>
-                  </Row>
-                  <Muted style={{ fontSize: 12 }}>
-                    <strong>Direkt-Link</strong> öffnet die App auf dem anderen
-                    Browser direkt mit den Daten — ohne Tippen.
-                    Wer Code oder Link kennt, kann deine Daten lesen + ändern.
-                  </Muted>
-                </Stack>
-              )}
-            </Stack>
-
-            <hr style={{ border: "none", borderTop: `1px solid ${colors.line}`, margin: "4px 0" }} />
-
-            <Stack $gap={8}>
-              <Muted style={{ fontSize: 12, fontWeight: 600 }}>
-                Auf anderem Browser fortsetzen → Code eintippen
-              </Muted>
-              <Field>
-                <FieldLabel>6-stelliger Code</FieldLabel>
-                <Input
-                  value={importCode}
-                  onChange={(e) =>
-                    setImportCode(e.target.value.toUpperCase().slice(0, 6))
-                  }
-                  placeholder="ABC234"
-                  style={{ fontFamily: "ui-monospace, monospace", letterSpacing: "0.15em" }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") importByCode();
-                  }}
-                />
-              </Field>
-              <Button
-                $variant="secondary"
-                onClick={importByCode}
-                disabled={importLoading || importCode.length !== 6}
-              >
-                <CloudDownload size={16} />
-                {importLoading ? "Wird geladen …" : "Daten holen + Sync starten"}
-              </Button>
-            </Stack>
-          </Stack>
-        )}
-      </Card>
-
-      <Card>
-        <CardTitle>v1 — Lokale Daten</CardTitle>
-        <Section>
-          <p>
-            In dieser ersten Version werden alle Daten nur in diesem Browser gespeichert.
-            Echte Synchronisation zwischen mehreren Geräten und Einladungen kommen in v2.
-          </p>
+          {cloud.enabled ? (
+            <ul>
+              <li>
+                Du meldest dich mit demselben Konto an wie beim <strong>Familienplaner</strong> und
+                bei <strong>Salärli</strong>.
+              </li>
+              <li>
+                Die Rechte gelten <strong>pro App und pro Familie</strong>: Ein Konto kann in mehreren
+                Packlisten-Familien sein, in jeder mit eigener Rolle (Owner, Bearbeiten, Nur ansehen).
+              </li>
+              <li>
+                Änderungen landen nach 1–2 Sekunden auf dem Server und erscheinen auf den anderen
+                Geräten spätestens nach 30 Sekunden. Bei gleichzeitigen Änderungen gewinnt die
+                neuere.
+              </li>
+              <li>Offline arbeitest du weiter; gesendet wird, sobald wieder Netz da ist.</li>
+            </ul>
+          ) : (
+            <p>
+              Lokaler Modus (ohne Server-Konfiguration): Die Daten bleiben in diesem Browser. In der
+              Produktiv-Version meldest du dich mit dem gemeinsamen Konto an.
+            </p>
+          )}
         </Section>
       </Card>
     </Stack>

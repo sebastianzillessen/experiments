@@ -1,13 +1,15 @@
+import { useEffect, useMemo } from "react";
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
 import { SyncIndicator } from "./components/SyncIndicator";
 import { ReminderRunner } from "./components/ReminderRunner";
-import { ToastProvider } from "./components/ui/Toast";
-import { SyncProvider } from "./data/SyncContext";
-import { useCurrentUser } from "./hooks/useCurrentUser";
+import { ToastProvider, useToast } from "./components/ui/Toast";
+import { DataProviderRoot, useDataProvider } from "./data/DataProviderContext";
 import { useCurrentFamily } from "./hooks/useFamily";
-import { AuthGate } from "./auth/AuthGate";
-import { CreateFamilyScreen } from "./auth/CreateFamilyScreen";
+import { useCloud } from "./cloud/CloudContext";
+import { readOnly, ReadOnlyError } from "./cloud/readOnly";
+import { AuthGate, LoginScreen } from "./auth/AuthGate";
+import { CreateFamilyScreen, FamilySetup } from "./auth/CreateFamilyScreen";
 import { TripsTab } from "./trips/TripsTab";
 import { TripDetail } from "./trips/TripDetail";
 import { TripPrint } from "./trips/TripPrint";
@@ -15,16 +17,30 @@ import { TemplateTab } from "./items/TemplateTab";
 import { FamilyTab } from "./family/FamilyTab";
 import { InfoTab } from "./info/InfoTab";
 
-export function App() {
-  const user = useCurrentUser();
-  const family = useCurrentFamily();
+function Splash() {
+  return <div style={{ padding: 40, textAlign: "center" }}>🧳 Packliste wird geladen …</div>;
+}
 
-  if (!user) return <AuthGate />;
-  if (!family) return <CreateFamilyScreen />;
+export function App() {
+  const cloud = useCloud();
+  const provider = useDataProvider();
+  const family = useCurrentFamily();
+  const viewer = cloud.role === "viewer";
+  const guarded = useMemo(() => (viewer ? readOnly(provider) : provider), [viewer, provider]);
+
+  if (cloud.status === "loading") return <Splash />;
+  if (cloud.status === "signedOut") return cloud.enabled ? <LoginScreen /> : <AuthGate />;
+  if (!cloud.enabled) {
+    if (!family) return <CreateFamilyScreen />;
+  } else if (cloud.creating || !family || !cloud.families.some((f) => f.id === family.id)) {
+    return <FamilySetup />;
+  }
 
   return (
-    <ToastProvider>
-      <SyncProvider>
+    <DataProviderRoot provider={guarded}>
+      <ToastProvider>
+        <ReadOnlyToast />
+        <CloudNotice />
         <ReminderRunner />
         <HashRouter>
           <Routes>
@@ -40,7 +56,33 @@ export function App() {
           </Routes>
           <SyncIndicator />
         </HashRouter>
-      </SyncProvider>
-    </ToastProvider>
+      </ToastProvider>
+    </DataProviderRoot>
   );
+}
+
+/** A viewer's blocked change surfaces as a toast instead of an error. */
+function ReadOnlyToast() {
+  const toast = useToast();
+  useEffect(() => {
+    function onError(e: ErrorEvent) {
+      if (!(e.error instanceof ReadOnlyError)) return;
+      e.preventDefault();
+      toast.show({ message: "Nur ansehen: deine Rolle erlaubt keine Änderungen.", duration: 4000 });
+    }
+    window.addEventListener("error", onError);
+    return () => window.removeEventListener("error", onError);
+  }, [toast]);
+  return null;
+}
+
+function CloudNotice() {
+  const cloud = useCloud();
+  const toast = useToast();
+  useEffect(() => {
+    if (!cloud.notice) return;
+    toast.show({ message: cloud.notice, duration: 5000 });
+    cloud.clearNotice();
+  }, [cloud, toast]);
+  return null;
 }

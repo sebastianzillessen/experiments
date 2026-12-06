@@ -43,6 +43,8 @@ export default defineConfig({
       workbox: {
         // Vite-Build-Assets sind content-gehasht → unbedenklich im Precache.
         globPatterns: ["**/*.{js,css,html,svg,png,ico,woff2}"],
+        // Generated per deploy; a cached copy would pin the old project.
+        globIgnores: ["**/config.js"],
         // SPA mit HashRouter: jede Navigation landet auf der Einstiegs-HTML.
         navigateFallback: "/packliste/index.html",
         // Share-API liegt ausserhalb des /packliste/-Scopes, aber zur

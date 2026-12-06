@@ -1,5 +1,6 @@
 export type QuantityUnit = "per_day" | "per_trip";
-export type FamilyRole = "owner" | "member";
+/** Local-only families (no Supabase) know just "owner". */
+export type FamilyRole = "owner" | "editor" | "viewer";
 
 export interface User {
   id: string;

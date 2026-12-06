@@ -37,12 +37,13 @@ jobs:
         with:
           version: 2.116.0
 
-      # Salärli and the Family Planner share one Supabase project but keep their
-      # migrations in separate folders. `supabase db push` refuses to run when
-      # the remote history holds versions missing locally, so push from a temp
-      # project that holds BOTH histories: the Family Planner migrations already
-      # applied are then "known", and only the new Salärli ones are pending.
-      # (Mirror of family-planner-supabase.yml, which does the same the other way.)
+      # Salärli, the Family Planner and the Packliste share one Supabase project
+      # but keep their migrations in separate folders. `supabase db push` refuses
+      # to run when the remote history holds versions missing locally, so push
+      # from a temp project that holds ALL histories: the others' migrations
+      # already applied are then "known", and only the new Salärli ones are
+      # pending. (family-planner-supabase.yml and packliste-supabase.yml do the
+      # same for their folders.)
       - name: Assemble the combined migration history
         run: |
           set -euo pipefail
@@ -50,6 +51,7 @@ jobs:
           cp kinderbetreuung-lohn/supabase/config.toml /tmp/salaerli-project/supabase/config.toml
           cp kinderbetreuung-lohn/supabase/migrations/*.sql /tmp/salaerli-project/supabase/migrations/
           cp family-planner/supabase/migrations/*.sql /tmp/salaerli-project/supabase/migrations/
+          cp packliste/supabase/migrations/*.sql /tmp/salaerli-project/supabase/migrations/
           ls -1 /tmp/salaerli-project/supabase/migrations/
 
       - name: Link project

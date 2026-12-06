@@ -1,0 +1,57 @@
+name: Packliste — Supabase
+
+# Applies the Packliste migrations (pl_* tables) to the Supabase project it
+# shares with Salärli and the Familienplaner. Same secrets as
+# supabase-migrate.yml:
+#   - SUPABASE_ACCESS_TOKEN
+#   - SUPABASE_DB_PASSWORD
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packliste/supabase/**'
+      - '.github/workflows/packliste-supabase.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # One lock for every job that pushes to this database.
+  group: supabase-migrate
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      SUPABASE_PROJECT_ID: tbknudbcgaarqixweizj
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.116.0
+
+      # `supabase db push` refuses to run when the remote history holds
+      # versions missing locally, so push from a project with all three
+      # histories; only the new pl_* migrations are then pending.
+      - name: Assemble the combined migration history
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/pl-project/supabase/migrations
+          cp kinderbetreuung-lohn/supabase/config.toml /tmp/pl-project/supabase/config.toml
+          cp kinderbetreuung-lohn/supabase/migrations/*.sql /tmp/pl-project/supabase/migrations/
+          cp family-planner/supabase/migrations/*.sql /tmp/pl-project/supabase/migrations/
+          cp packliste/supabase/migrations/*.sql /tmp/pl-project/supabase/migrations/
+          ls -1 /tmp/pl-project/supabase/migrations/
+
+      - name: Link project
+        run: supabase link --project-ref "$SUPABASE_PROJECT_ID"
+        working-directory: /tmp/pl-project
+
+      - name: Push migrations
+        run: supabase db push --include-all
+        working-directory: /tmp/pl-project

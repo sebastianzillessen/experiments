@@ -12,21 +12,8 @@ test("AuthGate → CreateFamilyScreen → leerer Trips-Tab + Vorlage + Personen"
 
   // --- AuthGate sichtbar ---
   await expect(page.getByRole("heading", { name: "Packliste" })).toBeVisible();
-  await expect(page.getByText("Für deine Familie")).toBeVisible();
-
-  // Toggle "Neu anlegen" ↔ "Mit Code beitreten"
-  const newBtn = page.getByRole("button", { name: "Neu anlegen" });
-  const codeBtn = page.getByRole("button", { name: "Mit Code beitreten" });
-  await expect(newBtn).toBeVisible();
-  await expect(codeBtn).toBeVisible();
-
-  // Default ist "Neu anlegen" — wir wechseln zu "Mit Code beitreten" und
-  // erwarten, dass der 6-stellige-Code-Input sichtbar ist.
-  await codeBtn.click();
-  await expect(page.getByLabel("6-stelliger Sync-Code")).toBeVisible();
-
-  // Zurück zu "Neu anlegen" — der Login-Form mit Name + Email muss da sein.
-  await newBtn.click();
+  // Without config.js the app runs in local mode with a stand-in login.
+  await expect(page.getByText("Lokaler Modus")).toBeVisible();
   await expect(page.getByLabel("Dein Name")).toBeVisible();
   await expect(page.getByLabel("E-Mail")).toBeVisible();
 

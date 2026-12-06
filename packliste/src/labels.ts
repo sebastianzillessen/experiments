@@ -19,7 +19,14 @@ export const UNIT_LABELS: Record<QuantityUnit, string> = {
 
 export const ROLE_LABELS: Record<FamilyRole, string> = {
   owner: "Owner",
-  member: "Mitglied",
+  editor: "Bearbeiten",
+  viewer: "Nur ansehen",
+};
+
+export const ROLE_HINTS: Record<FamilyRole, string> = {
+  owner: "Alles, inkl. Einladen und Rollen vergeben",
+  editor: "Vorlage, Trips und Personen bearbeiten, abhaken",
+  viewer: "Sieht alles, ändert nichts",
 };
 
 export const PRESET_LABELS: Record<PresetKey, { label: string; emoji: string; meta: string }> = {

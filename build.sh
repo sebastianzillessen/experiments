@@ -103,6 +103,13 @@ build_packliste() {
   # Build the React app (npm ci is expected to have run at repo root already).
   npm -w packliste run build
   cp -r packliste/dist/. _site/packliste/
+  # Same Supabase project as Salärli and the Familienplaner: one login for all.
+  cat > _site/packliste/config.js <<EOF
+window.__APP_CONFIG = {
+  url: $(printf '%s' "$SUPABASE_URL" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))'),
+  key: $(printf '%s' "$SUPABASE_PUBLISHABLE_KEY" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')
+};
+EOF
 }
 
 write_root_index() {

@@ -13,3 +13,6 @@ packliste/test-results/
 packliste/playwright-report/
 packliste/blob-report/
 packliste/playwright/.cache/
+
+# Supabase config for local dev (see config.example.js)
+packliste/public/config.js
