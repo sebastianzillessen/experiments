@@ -7,8 +7,12 @@ import { VitePWA } from "vite-plugin-pwa";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-export default defineConfig({
-  base: "/packliste/",
+// The build uses a relative base so it works at both URLs it is served from:
+//   https://packliste.zillessen.dev/            (worker rewrite)
+//   https://<experiments-host>/packliste/       (fallback, preview deploys)
+// The dev server and the tests stay on /packliste/.
+export default defineConfig(({ command }) => ({
+  base: command === "build" ? "./" : "/packliste/",
   plugins: [
     viteYak({ basePath: resolve(__dirname, "..") }),
     react(),
@@ -27,8 +31,9 @@ export default defineConfig({
         background_color: "#ffffff",
         display: "standalone",
         orientation: "portrait",
-        scope: "/packliste/",
-        start_url: "/packliste/",
+        // Relative to the manifest, so the installed app starts where it was installed.
+        scope: "./",
+        start_url: "./",
         icons: [
           { src: "pwa-192x192.png", sizes: "192x192", type: "image/png" },
           { src: "pwa-512x512.png", sizes: "512x512", type: "image/png" },
@@ -46,7 +51,7 @@ export default defineConfig({
         // Generated per deploy; a cached copy would pin the old project.
         globIgnores: ["**/config.js"],
         // SPA mit HashRouter: jede Navigation landet auf der Einstiegs-HTML.
-        navigateFallback: "/packliste/index.html",
+        navigateFallback: "index.html",
         // Share-API liegt ausserhalb des /packliste/-Scopes, aber zur
         // Sicherheit explizit vom Navigation-Fallback ausnehmen.
         navigateFallbackDenylist: [/^\/api\//],
@@ -64,4 +69,4 @@ export default defineConfig({
   server: {
     port: 5173,
   },
-});
+}));
