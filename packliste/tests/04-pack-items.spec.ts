@@ -1,6 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { createTrip, freshPage, setupNewFamily, tripItemRow } from "./helpers";
 
+// Sort toggle, "Erledigt" section and person chips exist in the phone
+// layout only; from 1024 px on the trip shows the board instead.
+test.use({ viewport: { width: 390, height: 844 } });
+
 test.beforeEach(async ({ page }) => {
   await freshPage(page);
 });

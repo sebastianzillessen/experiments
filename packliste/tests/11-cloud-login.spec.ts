@@ -72,7 +72,7 @@ test("Ein Konto, mehrere Familien mit eigener Rolle; Nur ansehen sperrt Änderun
 
   await page.getByLabel("Neue Person").fill("Hacker");
   await page.getByRole("button", { name: "Person hinzufügen" }).click();
-  await expect(page.getByText("Nur ansehen: deine Rolle erlaubt keine Änderungen.")).toBeVisible();
+  await expect(page.getByText("Nur ansehen: deine Rolle erlaubt keine Änderungen.", { exact: true })).toBeVisible();
   await expect(page.getByText("Hacker", { exact: true })).toHaveCount(0);
   expect(sb.calls.filter((c) => c.fn === "pl_save_family")).toHaveLength(0);
 
