@@ -39,6 +39,7 @@
 
 import * as XLSX from "xlsx";
 import { TEMPLATE_XLT_BASE64 } from "./template";
+import { handleShoppingMcp } from "./shopping-mcp";
 
 interface Env {
   ASSETS: Fetcher;
@@ -79,6 +80,10 @@ const PACKLISTE_HOSTS = new Set([
 ]);
 const PACKLISTE_APP_PREFIX = "/packliste";
 
+// shopping.zillessen.dev: MCP test server for the claude.ai sign-in, behind
+// Cloudflare Access (see worker/shopping-mcp.ts).
+const SHOPPING_HOST = "shopping.zillessen.dev";
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
@@ -86,6 +91,9 @@ export default {
     if (url.pathname === HOKO_API_PREFIX || url.pathname.startsWith(`${HOKO_API_PREFIX}/`)) {
       return handleHokoApi(request, env, ctx, url);
     }
+
+    const host = (request.headers.get("host") || url.hostname || "").toLowerCase();
+    if (host === SHOPPING_HOST) return handleShoppingMcp(request);
 
     if (url.pathname === PACKLISTE_PREFIX || url.pathname.startsWith(`${PACKLISTE_PREFIX}/`)) {
       return handlePacklisteShare(request, env, url);
