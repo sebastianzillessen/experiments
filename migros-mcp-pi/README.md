@@ -90,6 +90,37 @@ With 2FA and no `MIGROS_TOTP_SECRET`, Claude asks for the current 6-digit
 code at the first sign-in. After that the saved session is used, until
 Migros ends it.
 
+## Telegram bot
+
+`bot/` is a small Telegram bot for the same Migros account: write to it like
+to a person ("Was ist im Warenkorb?", "Leg 2 Liter Milch dazu"). It runs as a
+third container in this stack.
+
+```
+Telegram → bot (polls Telegram, no open port) → Claude API (Sonnet)
+                                              ↕ tool calls
+                                   http://migros-mcp:8000/mcp (inside Docker)
+```
+
+- **Only listed users.** `TELEGRAM_ALLOWED_USERS` holds the numeric Telegram
+  ids; messages from anyone else get no answer at all.
+- **Claude** (`claude-sonnet-5-5`, effort `medium`; change with `CLAUDE_MODEL`,
+  `CLAUDE_EFFORT`) gets the 24 migros-mcp tools and runs them in a loop until
+  it can answer. Server-side refusal fallback is on. The system prompt asks
+  for phone-friendly plain text: one item per line, no Markdown, which
+  Telegram would show as raw asterisks.
+- **Memory per chat** while you write; after 2 hours of quiet, or with `/neu`,
+  a new conversation starts. Nothing is written to disk, and the log holds no
+  message content.
+- It reaches migros-mcp inside the Docker network, past Cloudflare: the
+  sign-in protects the public hostname, not the internal one.
+- It never orders or pays (migros-mcp can't). Basket changes only on request.
+
+Setup: create the bot with @BotFather (`/newbot`), get your id from
+@userinfobot, put `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USERS` and
+`CLAUDE_API_TOKEN` into `.env`, then `docker compose up -d --build`. Write
+`/start` to the bot once.
+
 ## Nightly updates
 
 Versions are pinned (`package.json`, lockfile, image tags). Renovate opens a
@@ -172,5 +203,7 @@ journalctl --user -u migros-mcp-update.service -n 20
 | Debugging | temporarily change `--logLevel none` to `info` in the `Dockerfile`. It logs personal data: switch it back. |
 
 **Memory**: the bridge needs about 130 MB and each open Claude session one
-migros-mcp process of about 95 MB, closed after 10 idle minutes. Containers are
-capped at 512 MB and 128 MB, which fits a Pi 3 with 1 GB.
+migros-mcp process of about 95 MB, closed after 10 idle minutes (the bot
+closes its session after every message). Caps: 512 MB migros-mcp, 160 MB bot,
+128 MB cloudflared, which fits a Pi 3 with 1 GB. The caps only work with
+`cgroup_enable=memory cgroup_memory=1` in `/boot/firmware/cmdline.txt`.

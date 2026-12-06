@@ -1,0 +1,10 @@
+{
+  "name": "migros-telegram-bot",
+  "private": true,
+  "description": "Telegram bot that answers through Claude with the migros-mcp tools",
+  "type": "module",
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.17.0",
+    "@modelcontextprotocol/sdk": "1.32.2"
+  }
+}
