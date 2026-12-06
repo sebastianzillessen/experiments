@@ -139,12 +139,6 @@ export interface DataProvider {
   mergeTemplatesIntoTrip(tripId: string): number;
   rebuildTripItemsFromTemplates(tripId: string): void;
 
-  // Backup as a file
-  /** Serialisiert den kompletten lokalen Zustand als JSON. */
-  exportSnapshot(): string;
-  /** Lädt einen mit exportSnapshot() erzeugten Zustand und überschreibt die lokalen Daten. */
-  importSnapshot(json: string): void;
-
   // Sync of one family as a whole document (last write wins)
   getFamilyChangedAt(familyId: string): string | null;
   getFamilySyncedAt(familyId: string): string | null;
