@@ -38,7 +38,6 @@ const MUTATIONS = new Set<keyof DataProvider>([
   "restoreTripItem",
   "mergeTemplatesIntoTrip",
   "rebuildTripItemsFromTemplates",
-  "importSnapshot",
 ]);
 
 /**
