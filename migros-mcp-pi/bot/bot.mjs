@@ -10,6 +10,7 @@ import {
   formatZurich,
   runReminderTool,
 } from "./reminders.mjs";
+import { statusText } from "./status.mjs";
 
 function required(name) {
   const value = process.env[name]?.trim();
@@ -36,6 +37,10 @@ const REMINDER_CHECK_MS = 30_000;
 const CONTROL_DIR = process.env.CONTROL_DIR ?? "/control";
 const UPDATE_REQUEST = join(CONTROL_DIR, "update-request");
 const UPDATE_RESULT = join(CONTROL_DIR, "update-result.json");
+const LAST_UPDATE = join(CONTROL_DIR, "last-update.json");
+const HEALTH_URL = new URL("/healthz", MCP_URL).href;
+// cloudflared's metrics server: /ready is 200 while the tunnel is connected.
+const TUNNEL_READY_URL = process.env.TUNNEL_READY_URL ?? "http://cloudflared:2000/ready";
 
 const claude = new Anthropic({ apiKey: required("CLAUDE_API_TOKEN") });
 const reminders = new ReminderStore(process.env.REMINDERS_FILE ?? "/data/reminders.json");
@@ -195,6 +200,9 @@ async function handle(message) {
     return reply(chatId, "Neues Gespräch. Was brauchst du von der Migros?");
   }
   if (text === "/update") return requestUpdate(chatId);
+  if (text === "/status") {
+    return reply(chatId, await statusText({ healthUrl: HEALTH_URL, tunnelUrl: TUNNEL_READY_URL, lastUpdateFile: LAST_UPDATE, reminders }));
+  }
 
   return exclusive(chatId, () => turn(chatId, [nowBlock(), { type: "text", text }]));
 }
@@ -294,6 +302,13 @@ function checkReminders() {
 async function poll() {
   let offset = 0;
   console.log(`bot started, ${ALLOWED_USERS.size} allowed user(s), model ${MODEL}, ${reminders.items.length} reminder(s)`);
+  telegram("setMyCommands", {
+    commands: [
+      { command: "status", description: "Pi und Dienste: RAM, CPU, Temperatur, Updates" },
+      { command: "update", description: "Update jetzt prüfen und einspielen" },
+      { command: "neu", description: "Neues Gespräch beginnen" },
+    ],
+  }).catch((error) => console.error(`setMyCommands failed: ${error.message}`));
   checkReminders();
   checkUpdateResult();
   setInterval(() => {
