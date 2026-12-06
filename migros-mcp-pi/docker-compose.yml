@@ -1,3 +1,7 @@
+# Fixed project name: the stack keeps its volume (the Migros login)
+# whichever folder it is started from.
+name: migros-mcp-pi
+
 services:
   migros-mcp:
     build: .

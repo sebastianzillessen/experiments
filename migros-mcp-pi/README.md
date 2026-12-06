@@ -50,8 +50,9 @@ curl -fsSL https://get.docker.com | sh
 sudo usermod -aG docker $USER   # then log out and in again
 ```
 
-Copy this folder onto the Pi, for example with `scp -r migros-mcp-pi pi@<pi>:`.
-The repository is private, so `git clone` needs a token.
+Get this folder onto the Pi: for the first test a copy is enough
+(`scp -r migros-mcp-pi <user>@<pi>:`). For nightly updates the Pi needs a
+checkout instead, see [Nightly updates](#nightly-updates).
 
 ### 2. The tunnel (Cloudflare dashboard)
 
@@ -89,13 +90,85 @@ With 2FA and no `MIGROS_TOTP_SECRET`, Claude asks for the current 6-digit
 code at the first sign-in. After that the saved session is used, until
 Migros ends it.
 
+## Nightly updates
+
+Versions are pinned (`package.json`, lockfile, image tags). Renovate opens a
+pull request for every new version of migros-mcp, supergateway, node or
+cloudflared. Nothing reaches the Pi before such a PR is reviewed and merged:
+this container holds the Migros password, so an update is new third-party
+code with access to the account.
+
+On the Pi, a systemd timer runs `scripts/update.sh` around 04:00:
+
+1. `git fetch` main. If nothing in this folder changed, stop.
+2. Fast-forward and `docker compose up -d --build`.
+3. Wait for the health check and run `scripts/smoke.sh`. If that fails, go
+   back to the previous commit and rebuild it.
+
+The Pi keeps only this folder: a partial clone (`--filter=blob:none`, no file
+contents of other folders are ever downloaded) with a sparse checkout of
+`/migros-mcp-pi/` alone. About 1 MB instead of the whole repository.
+
+### Set up
+
+Read access to the private repository through a read-only deploy key:
+
+```bash
+ssh-keygen -t ed25519 -N "" -C "pi-docker migros-mcp" -f ~/.ssh/experiments_deploy
+cat ~/.ssh/experiments_deploy.pub
+# GitHub → experiments → Settings → Deploy keys → Add, read-only
+cat >> ~/.ssh/config <<'CFG'
+Host github-experiments
+  HostName github.com
+  User git
+  IdentityFile ~/.ssh/experiments_deploy
+  IdentitiesOnly yes
+CFG
+```
+
+Clone only this folder and move the stack over. The project name is fixed in
+`docker-compose.yml`, so the volume with the Migros login stays:
+
+```bash
+git clone --filter=blob:none --no-checkout --branch main \
+  github-experiments:sebastianzillessen/experiments.git ~/experiments
+cd ~/experiments
+git sparse-checkout set --no-cone '/migros-mcp-pi/'
+git checkout main
+
+cp ~/migros-mcp-pi/.env ~/experiments/migros-mcp-pi/.env
+chmod 600 ~/experiments/migros-mcp-pi/.env
+cd ~/experiments/migros-mcp-pi
+docker compose up -d --build
+./scripts/smoke.sh
+rm -rf ~/migros-mcp-pi
+```
+
+Timer (a user unit; linger keeps it running without a login):
+
+```bash
+sudo loginctl enable-linger $USER
+mkdir -p ~/.config/systemd/user
+cp ~/experiments/migros-mcp-pi/systemd/migros-mcp-update.* ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now migros-mcp-update.timer
+systemctl --user list-timers migros-mcp-update.timer
+```
+
+Run it once by hand and read what it did:
+
+```bash
+systemctl --user start migros-mcp-update.service
+journalctl --user -u migros-mcp-update.service -n 20
+```
+
 ## Run
 
 | | |
 |---|---|
 | Logs | `docker compose logs -f` (the bridge itself is silent) |
 | Sign out of Migros | `docker compose down`, `docker volume rm migros-mcp-pi_migros-data`, `docker compose up -d` |
-| Update migros-mcp | raise the version in `package.json`, `npm install --package-lock-only`, then `docker compose up -d --build` |
+| Update by hand | `./scripts/update.sh` (the timer does this nightly) |
 | Debugging | temporarily change `--logLevel none` to `info` in the `Dockerfile`. It logs personal data: switch it back. |
 
 **Memory**: the bridge needs about 130 MB and each open Claude session one
