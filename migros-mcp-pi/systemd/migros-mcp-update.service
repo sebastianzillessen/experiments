@@ -1,0 +1,8 @@
+[Unit]
+Description=Update migros-mcp-pi from the experiments repository
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/experiments/migros-mcp-pi/scripts/update.sh
