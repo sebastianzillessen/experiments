@@ -1,0 +1,9 @@
+[Unit]
+Description=Start the migros-mcp-pi update when the bot asks (/update)
+
+[Path]
+PathExists=%h/experiments/migros-mcp-pi/control/update-request
+Unit=migros-mcp-update.service
+
+[Install]
+WantedBy=default.target
