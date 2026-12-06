@@ -5,6 +5,18 @@ A family packing list: keep one **template** of what the family owns, and every
 …) and whether there is a washing machine. React + Vite + TypeScript, installable
 as a PWA. The user interface is German; code and comments are English.
 
+## URLs
+
+- **https://packliste.zillessen.dev/** — canonical. The worker serves
+  `_site/packliste/` at the subdomain root (`worker/index.ts`); the domain is
+  attached to the worker under *Workers & Pages → experiments → Domains*.
+- `https://zillessen.dev/packliste/` — keeps working (preview deploys too).
+
+The production build uses a relative base (`./`) so one build fits both;
+manifest scope, start URL and the service worker are relative as well.
+Browser storage is per domain: data that so far lived only in the browser is
+taken over into the account from the address it was used at.
+
 ## Login and permissions
 
 The Packliste uses **the same login as Salärli and the Familienplaner**: one
@@ -54,9 +66,10 @@ no server. The Playwright suite uses that mode.
 
 Production builds run through the repo-root `build.sh` (Cloudflare Pages), which
 writes `config.js` from `SUPABASE_URL` / `SUPABASE_PUBLISHABLE_KEY`. In the
-Supabase dashboard, the Packliste URL (`https://<domain>/packliste/`) must be in
-**Authentication → URL Configuration → Redirect URLs**, otherwise magic links
-and invites end up on the site URL.
+Supabase dashboard, both URLs must be in **Authentication → URL Configuration →
+Redirect URLs** (they are: `https://packliste.zillessen.dev/**` and
+`https://zillessen.dev/**`), otherwise magic links and invites end up on the
+site URL.
 
 ## Database
 

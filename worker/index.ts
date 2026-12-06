@@ -72,6 +72,13 @@ const PLANER_HOSTS = new Set([
 ]);
 const PLANER_PREFIX = "/family-planner";
 
+// packliste.zillessen.dev serves the Packliste from the subdomain root, the
+// same way; /packliste/ below the experiments host keeps working.
+const PACKLISTE_HOSTS = new Set([
+  "packliste.zillessen.dev",
+]);
+const PACKLISTE_APP_PREFIX = "/packliste";
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
@@ -102,6 +109,9 @@ function serveAssets(request: Request, env: Env, url: URL): Promise<Response> {
   }
   if (PLANER_HOSTS.has(host) && !url.pathname.startsWith(PLANER_PREFIX)) {
     return fetchWithPrefix(request, env, url, PLANER_PREFIX);
+  }
+  if (PACKLISTE_HOSTS.has(host) && !url.pathname.startsWith(PACKLISTE_APP_PREFIX)) {
+    return fetchWithPrefix(request, env, url, PACKLISTE_APP_PREFIX);
   }
   return env.ASSETS.fetch(request);
 }

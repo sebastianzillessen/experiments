@@ -19,8 +19,9 @@
   //   npx wrangler secret put HOST_NOTIFY_EMAIL
   //   npx wrangler secret put RESEND_FROM
   //
-  // Custom domain hoko.zillessen.dev is configured in the Cloudflare
-  // dashboard (Workers & Pages → this worker → Custom Domains).
+  // Custom domains (hoko., salaerli., planer., packliste.zillessen.dev) are
+  // configured in the Cloudflare dashboard (Workers & Pages → this worker →
+  // Custom Domains); worker/index.ts maps each to its app folder.
   "name": "experiments",
   "compatibility_date": "2026-05-08",
   "main": "./worker/index.ts",
