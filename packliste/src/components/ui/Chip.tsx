@@ -33,6 +33,8 @@ export const ChipsScrollable = styled.div`
   padding: 2px 16px;
   margin: 0 -16px;
   scroll-snap-type: x mandatory;
+  /* Snap to the padding, not the edge, or the first chip sits flush left. */
+  scroll-padding-inline: 16px;
   scrollbar-width: thin;
   & > * {
     scroll-snap-align: start;

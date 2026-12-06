@@ -244,14 +244,6 @@ const CatHead = styled.div`
   background: transparent;
 `;
 
-const PersonDot = styled.span<{ $color: string }>`
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: ${({ $color }) => $color};
-  display: inline-block;
-`;
-
 /**
  * Filter-Chip mit eingebauter Progress-Bar als Hintergrund. Zeigt den
  * Pack-Fortschritt der gefilterten Items (Anteil packed_qty / quantity)
@@ -267,9 +259,11 @@ const FilterChip = styled.button<{
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
+  gap: 5px;
+  padding: 4px 9px;
   border-radius: 999px;
+  /* Shrinking cut names down to "Car" while keeping the padding. */
+  flex-shrink: 0;
   border: 1px solid
     ${({ $active }) => ($active ? colors.primary : colors.line2)};
   background-color: ${({ $active }) =>
@@ -963,9 +957,14 @@ export function TripDetail() {
                     $color={p.color}
                     $done={stats.done}
                     onClick={() => setFilterPerson(p.id)}
+                    aria-label={`${p.name}${linkedPersonId === p.id ? " (du)" : ""} ${stats.packed}/${stats.total}`}
+                    title={p.name}
                   >
-                    <PersonDot $color={p.color ?? colors.ink3} />
-                    <span>{p.name}{linkedPersonId === p.id && " (du)"}</span>
+                    <InitialsBadge person={p} title={p.name} />
+                    {/* Full name only on the selected chip: saves the row on phones. */}
+                    {filterPerson === p.id && (
+                      <span>{p.name}{linkedPersonId === p.id && " (du)"}</span>
+                    )}
                     {stats.total > 0 && (
                       <ProgressFrac>{stats.packed}/{stats.total}</ProgressFrac>
                     )}
