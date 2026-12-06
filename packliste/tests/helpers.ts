@@ -69,7 +69,6 @@ export async function setupNewFamily(
   await page.goto("/packliste/");
 
   // --- AuthGate ---
-  await page.getByRole("button", { name: "Neu anlegen" }).click();
   await page.getByLabel("Dein Name").fill(userName);
   await page.getByLabel("E-Mail").fill(email);
   await page.getByRole("button", { name: "Anmelden" }).click();

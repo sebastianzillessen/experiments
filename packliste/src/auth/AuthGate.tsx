@@ -1,9 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { styled } from "next-yak";
-import { Card, Stack, Row } from "../components/ui/Layout";
+import { Card, Stack } from "../components/ui/Layout";
 import { Button } from "../components/ui/Button";
 import { Input, Field, FieldLabel, FieldHint } from "../components/ui/Input";
 import { useDataProvider } from "../data/DataProviderContext";
+import { useCloud } from "../cloud/CloudContext";
+import { getPendingInvite } from "../cloud/supabaseClient";
+import { inviteInfo } from "../cloud/api";
+import { ROLE_LABELS } from "../labels";
 import { colors } from "../theme.yak";
 
 const Screen = styled.div`
@@ -41,163 +45,226 @@ const Error = styled.div`
   padding: 8px 10px;
 `;
 
-const ModeSwitch = styled.div`
-  display: inline-flex;
-  border: 1px solid ${colors.line};
-  border-radius: 999px;
-  overflow: hidden;
-  background: ${colors.surface};
-  margin-bottom: 6px;
-`;
-
-const ModeBtn = styled.button<{ $active: boolean }>`
-  padding: 8px 16px;
-  border: none;
-  background: ${({ $active }) => ($active ? colors.primarySoft : "transparent")};
-  color: ${({ $active }) => ($active ? colors.primaryInk : colors.ink2)};
+const Info = styled.div`
+  color: ${colors.success};
   font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  & + & { border-left: 1px solid ${colors.line}; }
+  background: ${colors.successSoft};
+  border-radius: 8px;
+  padding: 8px 10px;
 `;
 
-type Mode = "new" | "code";
+const Divider = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: ${colors.ink3};
+  font-size: 12px;
+  &::before,
+  &::after {
+    content: "";
+    flex: 1;
+    border-top: 1px solid ${colors.line};
+  }
+`;
 
-const HASH_JOIN = /^#?\/?join\/([A-Z2-9]{6})$/i;
+const LinkButton = styled.button`
+  background: none;
+  border: none;
+  color: ${colors.primary};
+  font-size: 13px;
+  cursor: pointer;
+  padding: 4px;
+`;
 
+function Frame({ sub, children }: { sub: string; children: ReactNode }) {
+  return (
+    <Screen>
+      <Logo>🧳</Logo>
+      <Title>Packliste</Title>
+      <Sub>{sub}</Sub>
+      <Card style={{ width: "100%", maxWidth: 360, textAlign: "left" }}>{children}</Card>
+    </Screen>
+  );
+}
+
+/** Without Supabase config (dev, tests): a local stand-in for the login. */
 export function AuthGate() {
   const provider = useDataProvider();
-  const [mode, setMode] = useState<Mode>("new");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [code, setCode] = useState("");
   const [err, setErr] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"idle" | "joining">("idle");
 
-  // Auto-Join wenn die URL einen #/join/CODE-Hash hat
-  useEffect(() => {
-    const m = window.location.hash.match(HASH_JOIN);
-    if (!m) return;
-    const c = m[1].toUpperCase();
-    setMode("code");
-    setCode(c);
-    setBusy("joining");
-    (async () => {
-      try {
-        await provider.loadSharedSnapshot(c);
-        provider.setSyncCode(c);
-        // Hash entfernen, damit Reload nicht erneut auto-joined
-        window.history.replaceState(null, "", window.location.pathname);
-      } catch (e) {
-        if (e instanceof Error) setErr((e as Error).message);
-        else setErr(String(e));
-        setBusy("idle");
-      }
-    })();
-  }, [provider]);
-
-  function submitLogin(e: React.FormEvent) {
+  function submit(e: FormEvent) {
     e.preventDefault();
     setErr(null);
     try {
       provider.signIn(name, email);
     } catch (caught) {
-      if (caught instanceof Error) setErr((caught as Error).message);
-      else setErr(String(caught));
-    }
-  }
-
-  async function submitCode() {
-    const cleaned = code.trim().toUpperCase().replace(/\s+/g, "");
-    if (!/^[A-Z2-9]{6}$/.test(cleaned)) {
-      setErr("Code muss 6 Zeichen sein (A-Z, 2-9)");
-      return;
-    }
-    setErr(null);
-    setBusy("joining");
-    try {
-      await provider.loadSharedSnapshot(cleaned);
-      provider.setSyncCode(cleaned);
-    } catch (caught) {
-      if (caught instanceof Error) setErr((caught as Error).message);
-      else setErr(String(caught));
-      setBusy("idle");
+      setErr(caught instanceof globalThis.Error ? caught.message : String(caught));
     }
   }
 
   return (
-    <Screen>
-      <Logo>🧳</Logo>
-      <Title>Packliste</Title>
-      <Sub>Für deine Familie. Lokal in diesem Browser.</Sub>
+    <Frame sub="Lokaler Modus — die Daten bleiben in diesem Browser.">
+      <form onSubmit={submit}>
+        <Stack $gap={10}>
+          <Field>
+            <FieldLabel>Dein Name</FieldLabel>
+            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="z.B. Sebastian" autoComplete="name" required />
+          </Field>
+          <Field>
+            <FieldLabel>E-Mail</FieldLabel>
+            <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="du@example.com" autoComplete="email" required />
+          </Field>
+          {err && <Error>{err}</Error>}
+          <Button type="submit" $block>Anmelden</Button>
+        </Stack>
+      </form>
+    </Frame>
+  );
+}
 
-      <ModeSwitch>
-        <ModeBtn type="button" $active={mode === "new"} onClick={() => { setMode("new"); setErr(null); }}>
-          Neu anlegen
-        </ModeBtn>
-        <ModeBtn type="button" $active={mode === "code"} onClick={() => { setMode("code"); setErr(null); }}>
-          Mit Code beitreten
-        </ModeBtn>
-      </ModeSwitch>
+/**
+ * The shared login of Salärli, Familienplaner and Packliste: magic link,
+ * password or a new account against the same Supabase project.
+ */
+export function LoginScreen() {
+  const cloud = useCloud();
+  const sb = cloud.client!;
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [info, setInfo] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [invite, setInvite] = useState<{ familyName: string; role: keyof typeof ROLE_LABELS } | null>(null);
+  const token = getPendingInvite();
 
-      <Card style={{ width: "100%", maxWidth: 360, textAlign: "left", marginTop: 8 }}>
-        {mode === "new" ? (
-          <form onSubmit={submitLogin}>
-            <Stack $gap={10}>
-              <Field>
-                <FieldLabel>Dein Name</FieldLabel>
-                <Input
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="z.B. Sebastian"
-                  autoComplete="name"
-                  required
-                />
-              </Field>
-              <Field>
-                <FieldLabel>E-Mail</FieldLabel>
-                <Input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="du@example.com"
-                  autoComplete="email"
-                  required
-                />
-              </Field>
-              {err && <Error>{err}</Error>}
-              <Button type="submit" $block>Anmelden</Button>
-              <FieldHint style={{ textAlign: "center" }}>
-                Daten bleiben lokal. Per Code-Sync später auf anderen Browser übertragbar.
-              </FieldHint>
-            </Stack>
-          </form>
-        ) : (
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    inviteInfo(sb, token).then((i) => {
+      if (!cancelled) setInvite(i);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [sb, token]);
+
+  // Back to the app's entry, keeping ?invite=… for the round trip.
+  const redirectTo = location.origin + location.pathname + location.search;
+
+  function validEmail(): string | null {
+    const addr = email.trim().toLowerCase();
+    if (!addr.includes("@")) {
+      cloud.setAuthError("Bitte gültige E-Mail-Adresse eingeben.");
+      return null;
+    }
+    return addr;
+  }
+
+  async function run(action: () => Promise<string | null>) {
+    cloud.setAuthError(null);
+    setInfo(null);
+    setBusy(true);
+    try {
+      setInfo(await action());
+    } catch (e) {
+      cloud.setAuthError((e as { message?: string })?.message ?? String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function magicLink(e: FormEvent) {
+    e.preventDefault();
+    const addr = validEmail();
+    if (!addr) return;
+    void run(async () => {
+      const { error } = await sb.auth.signInWithOtp({ email: addr, options: { emailRedirectTo: redirectTo } });
+      if (error) throw error;
+      return `Anmelde-Link an ${addr} gesendet. Bitte Posteingang prüfen (auch Spam).`;
+    });
+  }
+
+  function passwordSignIn(e: FormEvent) {
+    e.preventDefault();
+    const addr = validEmail();
+    if (!addr) return;
+    if (!password) {
+      cloud.setAuthError("Bitte Passwort eingeben.");
+      return;
+    }
+    void run(async () => {
+      const { error } = await sb.auth.signInWithPassword({ email: addr, password });
+      if (error) throw error;
+      return null;
+    });
+  }
+
+  function signUp() {
+    const addr = validEmail();
+    if (!addr) return;
+    if (password.length < 8) {
+      cloud.setAuthError("Bitte ein Passwort mit mindestens 8 Zeichen wählen.");
+      return;
+    }
+    void run(async () => {
+      const { data, error } = await sb.auth.signUp({ email: addr, password, options: { emailRedirectTo: redirectTo } });
+      if (error) throw error;
+      return data.session ? null : `Bestätigungs-E-Mail an ${addr} gesendet. Danach kannst du dich anmelden.`;
+    });
+  }
+
+  function forgotPassword() {
+    const addr = validEmail();
+    if (!addr) return;
+    void run(async () => {
+      const { error } = await sb.auth.resetPasswordForEmail(addr, { redirectTo });
+      if (error) throw error;
+      return `E-Mail zum Festlegen eines neuen Passworts an ${addr} gesendet.`;
+    });
+  }
+
+  return (
+    <Frame sub="Ein Login für Packliste, Familienplaner und Salärli.">
+      <Stack $gap={12}>
+        {token && (
+          <Info>
+            {invite
+              ? `Du wurdest zu „${invite.familyName}“ eingeladen (${ROLE_LABELS[invite.role]}). Melde dich an oder registriere dich — danach bist du dabei.`
+              : "Du wurdest zu einer Packliste eingeladen. Melde dich an oder registriere dich — danach bist du dabei."}
+          </Info>
+        )}
+        <form onSubmit={magicLink} noValidate>
           <Stack $gap={10}>
             <Field>
-              <FieldLabel>6-stelliger Sync-Code</FieldLabel>
-              <Input
-                value={code}
-                onChange={(e) => setCode(e.target.value.toUpperCase().slice(0, 6))}
-                placeholder="ABC234"
-                style={{ fontFamily: "ui-monospace, monospace", letterSpacing: "0.18em", textAlign: "center", fontSize: 22 }}
-                onKeyDown={(e) => { if (e.key === "Enter") submitCode(); }}
-                autoFocus
-                disabled={busy === "joining"}
-              />
+              <FieldLabel>E-Mail</FieldLabel>
+              <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="du@example.com" autoComplete="email" />
             </Field>
-            {err && <Error>{err}</Error>}
-            <Button onClick={submitCode} disabled={code.length !== 6 || busy === "joining"} $block>
-              {busy === "joining" ? "Hole Daten …" : "Beitreten"}
-            </Button>
-            <Row $gap={6} style={{ justifyContent: "center", flexWrap: "wrap" }}>
-              <FieldHint>
-                Code bekommst du auf dem anderen Browser unter Info → "Code erzeugen".
-              </FieldHint>
-            </Row>
+            <Button type="submit" $block disabled={busy}>Anmelde-Link senden</Button>
           </Stack>
-        )}
-      </Card>
-    </Screen>
+        </form>
+        <Divider>oder mit Passwort</Divider>
+        <form onSubmit={passwordSignIn} noValidate>
+          <Stack $gap={10}>
+            <Field>
+              <FieldLabel>Passwort</FieldLabel>
+              <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+            </Field>
+            <Button type="submit" $block disabled={busy}>Mit Passwort anmelden</Button>
+            <Button type="button" $variant="secondary" $block disabled={busy} onClick={signUp}>
+              Neues Konto erstellen
+            </Button>
+          </Stack>
+        </form>
+        <LinkButton type="button" disabled={busy} onClick={forgotPassword}>
+          Passwort vergessen oder noch keins festgelegt?
+        </LinkButton>
+        {info && <Info>{info}</Info>}
+        {cloud.authError && <Error role="alert">{cloud.authError}</Error>}
+        <FieldHint style={{ textAlign: "center" }}>
+          Hast du schon ein Konto für den Familienplaner oder Salärli? Dann melde dich hier genauso an.
+        </FieldHint>
+      </Stack>
+    </Frame>
   );
 }

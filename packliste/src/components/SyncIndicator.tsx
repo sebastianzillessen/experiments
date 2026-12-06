@@ -1,5 +1,5 @@
 import { styled } from "next-yak";
-import { useSync } from "../data/SyncContext";
+import { useCloud } from "../cloud/CloudContext";
 import { colors } from "../theme.yak";
 
 type Tone = "ok" | "syncing" | "error" | "offline";
@@ -57,29 +57,26 @@ const Wrap = styled.div<{ $tone: Tone }>`
 `;
 
 export function SyncIndicator() {
-  const sync = useSync();
+  const cloud = useCloud();
+  const { status, error } = cloud.sync;
 
   let tone: Tone;
   let text: string;
-  if (!sync.code) {
-    // Kein Sync aktiv — alte "Lokal gespeichert"-Anzeige
+  if (!cloud.enabled) {
     tone = "ok";
     text = "Lokal gespeichert";
-  } else if (sync.status === "offline") {
+  } else if (status === "offline") {
     tone = "offline";
-    text = `Offline · Code ${sync.code}`;
-  } else if (sync.status === "pulling") {
+    text = "Offline · Änderungen werden später gesendet";
+  } else if (status === "syncing") {
     tone = "syncing";
-    text = "Hole Daten …";
-  } else if (sync.status === "pushing") {
-    tone = "syncing";
-    text = "Sende Änderungen …";
-  } else if (sync.status === "error") {
+    text = "Synchronisiere …";
+  } else if (status === "error") {
     tone = "error";
-    text = `Sync-Fehler · ${sync.error ?? "unbekannt"}`;
+    text = `Sync-Fehler · ${error ?? "unbekannt"}`;
   } else {
     tone = "ok";
-    text = `Synchronisiert · ${sync.code}`;
+    text = "Synchronisiert";
   }
 
   return <Wrap $tone={tone}>{text}</Wrap>;

@@ -26,23 +26,25 @@ export interface CreateTripParams {
   personIds?: string[];
 }
 
-export type SyncStatus = "local" | "syncing" | "error";
-
 export interface DataProvider {
-  // Auth (mocked in v1)
+  // Auth. Without Supabase config (dev, tests) signIn is a local stand-in;
+  // with it, setAuthUser mirrors the Supabase session.
   getCurrentUser(): User | null;
   signIn(name: string, email: string): User;
   signOut(): void;
+  setAuthUser(user: User | null): void;
   updateCurrentUser(patch: Partial<Pick<User, "name" | "email">>): User;
 
   // Family
+  listFamilies(): Family[];
   getCurrentFamily(): Family | null;
   setCurrentFamily(familyId: string): void;
   createFamily(name: string, personNames: string[], presetKey: PresetKey): string;
   renameFamily(id: string, name: string): void;
 
-  // Members (mocked)
+  // Members: a local cache of the server's list.
   listMembers(familyId: string): Member[];
+  setMembers(familyId: string, members: Member[]): void;
 
   // Persons
   listPersons(familyId: string): Person[];
@@ -137,56 +139,24 @@ export interface DataProvider {
   mergeTemplatesIntoTrip(tripId: string): number;
   rebuildTripItemsFromTemplates(tripId: string): void;
 
-  // Sync placeholder
-  getSyncStatus(): SyncStatus;
-
-  /**
-   * Serialisiert den kompletten lokalen Zustand als JSON. Dient zum
-   * manuellen Übertragen zwischen Browsern, solange es noch keinen
-   * echten Cloud-Sync gibt.
-   */
+  // Backup as a file
+  /** Serialisiert den kompletten lokalen Zustand als JSON. */
   exportSnapshot(): string;
-
-  /**
-   * Lädt einen mit exportSnapshot() erzeugten Zustand. Überschreibt
-   * alle lokalen Packliste-Daten. Wirft bei inkompatiblem Schema.
-   */
+  /** Lädt einen mit exportSnapshot() erzeugten Zustand und überschreibt die lokalen Daten. */
   importSnapshot(json: string): void;
 
-  /**
-   * Lädt den aktuellen Snapshot zum Cloudflare-Worker-KV hoch und liefert
-   * einen 6-stelligen Code, mit dem ein anderer Browser ihn abrufen kann.
-   * Wirft bei Server-Fehler.
-   */
-  shareSnapshotToRemote(): Promise<string>;
-
-  /**
-   * Holt einen vorher per shareSnapshotToRemote() abgelegten Snapshot
-   * über den 6-stelligen Code und importiert ihn lokal.
-   */
-  loadSharedSnapshot(code: string): Promise<void>;
-
-  // --- Sync-Metadaten + aktiver Sync-Code ---
-
-  /** ISO-Timestamp der letzten lokalen Mutation, oder null wenn keine. */
-  getLastChangedAt(): string | null;
-  /** ISO-Timestamp des letzten erfolgreichen Push, oder null. */
-  getLastPushedAt(): string | null;
-  setLastPushedAt(iso: string): void;
-  /** ISO-Timestamp des letzten erfolgreichen Pull, oder null. */
-  getLastPulledAt(): string | null;
-  setLastPulledAt(iso: string): void;
-
-  /** Aktiver Sync-Code (wenn null → Auto-Sync aus). */
-  getSyncCode(): string | null;
-  setSyncCode(code: string | null): void;
-
-  /**
-   * Variante von importSnapshot, die explizit als "vom Server kommend"
-   * markiert ist. Aktualisiert lastChangedAt aus dem Snapshot statt
-   * "jetzt" zu setzen. Wirft bei inkompatiblem Schema.
-   */
-  applyRemoteSnapshot(json: string): void;
+  // Sync of one family as a whole document (last write wins)
+  getFamilyChangedAt(familyId: string): string | null;
+  getFamilySyncedAt(familyId: string): string | null;
+  setFamilySyncedAt(familyId: string, iso: string): void;
+  exportFamilyData(familyId: string): Record<string, unknown>;
+  applyFamilyData(
+    familyId: string,
+    name: string,
+    data: Record<string, unknown>,
+    changedAt: string | null,
+  ): void;
+  removeLocalFamily(familyId: string): void;
 
   // Subscribe to any change — components re-render via this
   subscribe(listener: () => void): () => void;

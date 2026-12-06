@@ -11,6 +11,8 @@ import { useCurrentUser } from "../hooks/useCurrentUser";
 import { usePersons } from "../hooks/usePersons";
 import { useMembers } from "../hooks/useFamily";
 import { useDataProvider } from "../data/DataProviderContext";
+import { useCloud } from "../cloud/CloudContext";
+import { FamiliesCard, MembersCard } from "./AccessCards";
 import { formatInitials } from "../data/derive";
 import type { Person } from "../types";
 import { PERSON_COLORS } from "../labels";
@@ -41,6 +43,12 @@ export function FamilyTab() {
   const user = useCurrentUser();
   const persons = usePersons(family?.id);
   const members = useMembers(family?.id);
+  const cloud = useCloud();
+  // Local mode has no member list: there you can only link yourself.
+  const linkable =
+    members.length > 0 || !user
+      ? members
+      : [{ userId: user.id, fullName: user.name }];
 
   // Add-form state
   const [name, setName] = useState("");
@@ -230,7 +238,12 @@ export function FamilyTab() {
                 <FieldLabel>Mit App-Nutzer verknüpfen (optional)</FieldLabel>
                 <Select value={linkedUserId} onChange={(e) => setLinkedUserId(e.target.value)}>
                   <option value="">— Nicht verknüpft —</option>
-                  <option value={user.id}>{user.name} (du)</option>
+                  {linkable.map((m) => (
+                    <option key={m.userId} value={m.userId}>
+                      {m.fullName}
+                      {m.userId === user.id ? " (du)" : ""}
+                    </option>
+                  ))}
                 </Select>
               </Field>
             )}
@@ -241,24 +254,20 @@ export function FamilyTab() {
         </Stack>
       </Card>
 
-      <Card>
-        <CardTitle>Wer benutzt die App?</CardTitle>
-        <Stack $gap={8}>
-          {members.map((m) => (
-            <PersonRow key={m.userId} style={{ alignItems: "center" }}>
-              <AvatarDot name={m.fullName} color={colors.primary} size={28} initials={m.initials} />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <strong>{m.fullName}</strong>
-                <Muted style={{ marginLeft: 6 }}>· {m.role === "owner" ? "Owner" : "Mitglied"} · du</Muted>
-              </div>
-            </PersonRow>
-          ))}
+      {cloud.enabled ? (
+        <>
+          <MembersCard />
+          <FamiliesCard />
+        </>
+      ) : (
+        <Card>
+          <CardTitle>Wer benutzt die App?</CardTitle>
           <Note>
-            Weitere Mitglieder einladen ist in einer späteren Version möglich.
-            Daten werden derzeit nur lokal in diesem Browser gespeichert.
+            Lokaler Modus: die Daten liegen nur in diesem Browser. Mit Login (Produktiv-Version)
+            kannst du andere einladen und Rollen vergeben.
           </Note>
-        </Stack>
-      </Card>
+        </Card>
+      )}
     </>
   );
 }

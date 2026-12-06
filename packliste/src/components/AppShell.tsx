@@ -2,11 +2,13 @@ import type { ReactNode } from "react";
 import { styled } from "next-yak";
 import { Link, NavLink, Outlet } from "react-router-dom";
 import { LogOut } from "lucide-react";
-import { useDataProvider } from "../data/DataProviderContext";
+import { useCloud } from "../cloud/CloudContext";
+import { ROLE_LABELS } from "../labels";
 import { useCurrentUser } from "../hooks/useCurrentUser";
 import { useCurrentFamily } from "../hooks/useFamily";
 import { AvatarDot } from "./AvatarDot";
 import { BottomNav } from "./BottomNav";
+import { Note } from "./ui/Layout";
 import { colors } from "../theme.yak";
 
 const Page = styled.div`
@@ -115,7 +117,7 @@ const Main = styled.main`
 `;
 
 export function AppShell({ children }: { children?: ReactNode }) {
-  const provider = useDataProvider();
+  const cloud = useCloud();
   const user = useCurrentUser();
   const family = useCurrentFamily();
 
@@ -125,11 +127,13 @@ export function AppShell({ children }: { children?: ReactNode }) {
         <Header>
           <TitleBlock>
             <Title>{family?.name ?? "Packliste"}</Title>
-            {family && <Sub>Lokal in diesem Browser</Sub>}
+            {family && (
+              <Sub>{cloud.enabled ? `Deine Rolle: ${ROLE_LABELS[cloud.role]}` : "Lokal in diesem Browser"}</Sub>
+            )}
           </TitleBlock>
           <UserRow>
             {user && <AvatarDot name={user.name} color={colors.primary} size={32} />}
-            <SignOutBtn aria-label="Abmelden" onClick={() => provider.signOut()}>
+            <SignOutBtn aria-label="Abmelden" onClick={() => void cloud.signOut()}>
               <LogOut size={16} />
             </SignOutBtn>
           </UserRow>
@@ -140,7 +144,15 @@ export function AppShell({ children }: { children?: ReactNode }) {
           <TabLink to="/familie">Familie</TabLink>
           <TabLink to="/info">Info</TabLink>
         </TabBar>
-        <Main>{children ?? <Outlet />}</Main>
+        <Main>
+          {cloud.role === "viewer" && (
+            <Note role="status">
+              👀 <strong>Nur ansehen</strong> — du siehst alles, kannst aber nichts ändern. Ein Owner der
+              Familie kann dir mehr Rechte geben.
+            </Note>
+          )}
+          {children ?? <Outlet />}
+        </Main>
       </Page>
       <BottomNav />
     </>

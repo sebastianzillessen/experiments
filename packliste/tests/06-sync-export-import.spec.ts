@@ -48,8 +48,7 @@ test("Info-Tab: Exportieren lädt JSON-Datei herunter; Roundtrip via Blob", asyn
   expect(flatten).toContain("Export-Trip");
 });
 
-// Hinweis: Cloud-Sync (Code erzeugen / mit Code beitreten) wird hier NICHT
-// getestet — der Cloudflare-Worker ist nur im Production-Deploy verfügbar.
+// Login, Rollen und Server-Sync: siehe 11-cloud-login.spec.ts (Supabase gemockt).
 // In-App-Import via File-Picker testen wir bewusst nicht: das setFiles-API
 // triggert zwar den File-Input, der Confirm-Dialog würde aber bei jedem
 // Spec den localStorage komplett überschreiben — Risiko für Side-Effects
