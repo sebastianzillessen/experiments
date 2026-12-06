@@ -4,8 +4,9 @@ import { personInitials } from "../data/derive";
 export interface OmniParsed {
   /** Reiner Item-Name (ohne @Person- und Mengen-Token). */
   name: string;
-  /** Aufgelöste Person, oder undefined = Gemeinsam / nicht angegeben. */
-  personId?: string;
+  /** Alle per @ genannten Personen, in Eingabe-Reihenfolge. Leer = Gemeinsam. */
+  personIds: string[];
+  /** Ihre Namen zum Anzeigen ("Lilly & Mia"), undefined ohne Person. */
   personLabel?: string;
   /** Roh eingegebene Menge (null = keine angegeben). */
   qty: number | null;
@@ -17,7 +18,8 @@ export interface OmniParsed {
 /**
  * Parst die Omnibox-Eingabe nach folgender Grammatik (Reihenfolge egal):
  *   - reine Zahl        → Menge         (z.B. "3")
- *   - @xx               → Person        (Initialen oder Namens-Präfix, z.B. "@Li")
+ *   - @xx               → Person        (Initialen oder Namens-Präfix, z.B. "@Li");
+ *                         mehrere @ meinen mehrere Personen ("PJ @L @M")
  *   - restlicher Text   → Item-Name / Beschreibung
  *
  * Kommas werden wie Leerzeichen behandelt, damit die alte "Name, 5"-Syntax
@@ -31,8 +33,7 @@ export function parseOmni(
   const tokens = raw.replace(/,/g, " ").trim().split(/\s+/).filter(Boolean);
 
   let qty: number | null = null;
-  let personId: string | undefined;
-  let personLabel: string | undefined;
+  const matched: Person[] = [];
   const nameParts: string[] = [];
 
   for (const tok of tokens) {
@@ -41,10 +42,7 @@ export function parseOmni(
       const byInitials = persons.find((p) => personInitials(p).toLowerCase() === key);
       const byPrefix = persons.find((p) => p.name.toLowerCase().startsWith(key));
       const match = byInitials ?? byPrefix;
-      if (match) {
-        personId = match.id;
-        personLabel = match.name;
-      }
+      if (match && !matched.includes(match)) matched.push(match);
       // @-Token wird nie Teil des Namens (auch wenn es keine Person trifft).
       continue;
     }
@@ -56,6 +54,8 @@ export function parseOmni(
   }
 
   const name = nameParts.join(" ");
+  const personIds = matched.map((p) => p.id);
+  const personLabel = matched.length ? matched.map((p) => p.name).join(" & ") : undefined;
 
   let baseQty: number;
   let unit: QuantityUnit;
@@ -72,5 +72,5 @@ export function parseOmni(
   }
   const totalQty = unit === "per_day" ? baseQty * durationDays : baseQty;
 
-  return { name, personId, personLabel, qty, baseQty, unit, totalQty };
+  return { name, personIds, personLabel, qty, baseQty, unit, totalQty };
 }

@@ -412,27 +412,44 @@ export function TripDetail() {
 
   // Omnibox: dasselbe Feld sucht UND legt an. parseOmni trennt Menge (Zahl),
   // Person (@Initialen) und den Item-Namen. Gesucht wird nach dem Namen.
-  const parsed = parseOmni(search, tripPersons, trip.durationDays);
+  // A selected person chip is the default target; an @ in the input wins.
+  const selectedPerson = tripPersons.find((p) => p.id === filterPerson);
+  const parseLine = (line: string): OmniParsed => {
+    const p = parseOmni(line, tripPersons, trip.durationDays);
+    if (p.personIds.length > 0 || !selectedPerson) return p;
+    return { ...p, personIds: [selectedPerson.id], personLabel: selectedPerson.name };
+  };
+  const parsed = parseLine(search);
   const query = parsed.name.toLowerCase();
-  // @Person schränkt Suche UND Add-Prüfung auf diese Person ein: so wird
+  // @Person schränkt Suche UND Add-Prüfung auf diese Person(en) ein: so wird
   // „@Li Regenjacke" als „hat Lilly das?" gewertet — auch wenn jemand
   // anderes das Item schon hat.
-  const personScope = parsed.personId;
+  const personScope = parsed.personIds;
   // Tippfehler-tolerant: „Bürohse" findet „Bürohose".
   const matchesSearch = (it: TripItem) =>
     !query ||
     fuzzyIncludes(it.name, parsed.name) ||
     fuzzyIncludes(it.category || "", parsed.name);
   const inScope = (it: TripItem) =>
-    matchesSearch(it) && (!personScope || (it.personId ?? undefined) === personScope);
+    matchesSearch(it) &&
+    (personScope.length === 0 || (it.personId != null && personScope.includes(it.personId)));
   // Board (Desktop) bekommt die gefilterten Items (Name + ggf. @Person);
   // Zähler/Spalten spiegeln dann die Treffer.
-  const searchedItems = query || personScope ? items.filter(inScope) : items;
+  const searchedItems = query || personScope.length ? items.filter(inScope) : items;
   const matchCount = query ? searchedItems.length : 0;
+  // Bei „PJ @L @M" fehlt das Item vielleicht nur einer der beiden.
+  const missingFor = personScope.filter(
+    (pid) => !searchedItems.some((it) => it.personId === pid),
+  );
   // „Hinzufügen" bieten wir nur an, wenn ein Name getippt wurde und es für
-  // das Ziel (die @Person, falls angegeben — sonst trip-weit) KEINEN Treffer
-  // gibt — sonst ist es ein Suchvorgang.
-  const canAdd = query.length > 0 && searchedItems.length === 0;
+  // das Ziel (die @Personen, falls angegeben — sonst trip-weit) noch fehlt —
+  // sonst ist es ein Suchvorgang.
+  const canAdd =
+    query.length > 0 && (personScope.length > 0 ? missingFor.length > 0 : searchedItems.length === 0);
+  const addLabel =
+    missingFor.length > 0 && missingFor.length < personScope.length
+      ? tripPersons.filter((p) => missingFor.includes(p.id)).map((p) => p.name).join(" & ")
+      : parsed.personLabel;
 
   /**
    * Legt ein Item aus einem geparsten Omnibox-Ausdruck an. Nutzt ein
@@ -441,18 +458,23 @@ export function TripDetail() {
    * schon gibt — für den Listen-Import. Liefert true, wenn etwas angelegt
    * wurde.
    */
-  function buildAndAdd(p: OmniParsed, skipIfExists = false): boolean {
+  function buildAndAdd(p: OmniParsed, skipIfExists = false, onlyFor?: string[]): boolean {
     if (!trip) return false;
     const name = p.name.trim();
     if (!name) return false;
+    // One trip item per named person; none named = one shared item.
+    let targets: (string | undefined)[] = p.personIds.length ? (onlyFor ?? p.personIds) : [undefined];
     if (skipIfExists) {
-      const exists = items.some(
-        (it) =>
-          (it.personId ?? undefined) === p.personId &&
-          it.name.trim().toLowerCase() === name.toLowerCase(),
+      targets = targets.filter(
+        (pid) =>
+          !items.some(
+            (it) =>
+              (it.personId ?? undefined) === pid &&
+              it.name.trim().toLowerCase() === name.toLowerCase(),
+          ),
       );
-      if (exists) return false;
     }
+    if (targets.length === 0) return false;
     const tpl = templates.find((t) => t.name.toLowerCase() === name.toLowerCase());
     if (tpl) {
       const userQty = p.qty != null;
@@ -463,23 +485,25 @@ export function TripDetail() {
         { baseQuantity: baseQ, unit, washable: tpl.washable, perDays },
         trip,
       );
-      provider.addAdhocTripItem({
-        tripId: trip.id,
-        familyId: trip.familyId,
-        personId: p.personId,
-        name: tpl.name,
-        category: tpl.category,
-        baseQuantity: baseQ,
-        unit,
-        perDays,
-        washable: tpl.washable,
-        quantity: total,
-        sortOrder: 9999,
-      });
+      for (const personId of targets) {
+        provider.addAdhocTripItem({
+          tripId: trip.id,
+          familyId: trip.familyId,
+          personId,
+          name: tpl.name,
+          category: tpl.category,
+          baseQuantity: baseQ,
+          unit,
+          perDays,
+          washable: tpl.washable,
+          quantity: total,
+          sortOrder: 9999,
+        });
+      }
     } else {
       provider.createPackingItem({
         familyId: trip.familyId,
-        personIds: p.personId ? [p.personId] : [],
+        personIds: p.personIds,
         name,
         category: "",
         baseQuantity: p.baseQty,
@@ -488,26 +512,28 @@ export function TripDetail() {
         conditions: [],
         sortOrder: templates.length,
       });
-      provider.addAdhocTripItem({
-        tripId: trip.id,
-        familyId: trip.familyId,
-        personId: p.personId,
-        name,
-        category: "",
-        baseQuantity: p.baseQty,
-        unit: p.unit,
-        washable: false,
-        quantity: p.totalQty,
-        sortOrder: 9999,
-      });
+      for (const personId of targets) {
+        provider.addAdhocTripItem({
+          tripId: trip.id,
+          familyId: trip.familyId,
+          personId,
+          name,
+          category: "",
+          baseQuantity: p.baseQty,
+          unit: p.unit,
+          washable: false,
+          quantity: p.totalQty,
+          sortOrder: 9999,
+        });
+      }
     }
     return true;
   }
 
   function addParsed() {
-    if (buildAndAdd(parsed)) {
+    if (buildAndAdd(parsed, false, missingFor)) {
       toast.show({
-        message: `„${parsed.name.trim()}" hinzugefügt${parsed.personLabel ? " · " + parsed.personLabel : ""}`,
+        message: `„${parsed.name.trim()}" hinzugefügt${addLabel ? " · " + addLabel : ""}`,
       });
       setSearch("");
     }
@@ -518,7 +544,7 @@ export function TripDetail() {
     if (!trip || !importLines) return;
     let n = 0;
     for (const line of importLines) {
-      const p = parseOmni(line, tripPersons, trip.durationDays);
+      const p = parseLine(line);
       if (buildAndAdd(p, true)) n++;
     }
     toast.show({ message: `${n} Item${n === 1 ? "" : "s"} importiert` });
@@ -869,7 +895,7 @@ export function TripDetail() {
                 </Row>
                 <ImportList>
                   {importLines.slice(0, 8).map((line, i) => {
-                    const p = parseOmni(line, tripPersons, trip.durationDays);
+                    const p = parseLine(line);
                     return (
                       <li key={i}>
                         {p.name || <em>(kein Name)</em>}
@@ -898,7 +924,7 @@ export function TripDetail() {
                 <span>
                   <strong>„{parsed.name}"</strong> hinzufügen
                   {parsed.totalQty > 1 && <> · {parsed.totalQty}×</>} ·{" "}
-                  {parsed.personLabel ?? "Gemeinsam"}
+                  {addLabel ?? "Gemeinsam"}
                   {parsed.unit === "per_day" && (
                     <Muted style={{ marginLeft: 6 }}>
                       ({parsed.baseQty}/Tag)
