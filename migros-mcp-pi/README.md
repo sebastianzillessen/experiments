@@ -110,16 +110,36 @@ Telegram → bot (polls Telegram, no open port) → Claude API (Sonnet)
   for phone-friendly plain text: one item per line, no Markdown, which
   Telegram would show as raw asterisks.
 - **Memory per chat** while you write; after 2 hours of quiet, or with `/neu`,
-  a new conversation starts. Nothing is written to disk, and the log holds no
-  message content.
+  a new conversation starts. Conversations are not written to disk, and the
+  log holds no message content.
+- **Reminders.** "Erinnere mich Freitag um 18 Uhr, die Lieferung zu
+  bestellen": Claude has three more tools, `set_reminder`, `list_reminders`
+  and `delete_reminder`. A reminder is once, daily or weekly, in Zurich time
+  (a weekly 18:00 stays at 18:00 across the DST switch), and lives in
+  `reminders.json` on the `bot-data` volume. When it is due the bot sends it
+  and then runs a turn that helps right away: for a delivery, what is in the
+  basket and the checkout link. Missed while the Pi was off: sent once, late,
+  on the next start. Each message carries the current time as its own text
+  block, so the system prompt and the tool list stay identical for caching.
 - It reaches migros-mcp inside the Docker network, past Cloudflare: the
   sign-in protects the public hostname, not the internal one.
 - It never orders or pays (migros-mcp can't). Basket changes only on request.
+
+Commands (also in Telegram's command menu), answered without Claude, so they
+work when Claude or Migros don't:
+
+| Command | |
+|---|---|
+| `/status` | The Pi (RAM, CPU load, temperature, disk, uptime), migros-mcp and the tunnel, the bot's memory, the last update and the next reminder |
+| `/update` | Runs the nightly update now and reports the result (below) |
+| `/neu` | Starts a new conversation |
 
 Setup: create the bot with @BotFather (`/newbot`), get your id from
 @userinfobot, put `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USERS` and
 `CLAUDE_API_TOKEN` into `.env`, then `docker compose up -d --build`. Write
 `/start` to the bot once.
+
+Tests: `cd bot && npm test` (reminder times and storage, `/status`).
 
 ## Nightly updates
 
@@ -131,10 +151,22 @@ code with access to the account.
 
 On the Pi, a systemd timer runs `scripts/update.sh` around 04:00:
 
-1. `git fetch` main. If nothing in this folder changed, stop.
+1. `git fetch` main. If nothing in this folder changed since the last
+   version that ran healthy (`control/deployed`), stop.
 2. Fast-forward and `docker compose up -d --build`.
-3. Wait for the health check and run `scripts/smoke.sh`. If that fails, go
-   back to the previous commit and rebuild it.
+3. Wait for the health check and run `scripts/smoke.sh`. If the build or
+   that fails, go back to the last healthy commit and rebuild it. The next
+   night tries again; a broken update never counts as done.
+
+Every run leaves its outcome in `control/last-update.json` (`/status` shows
+it).
+
+**`/update` in Telegram** runs the same thing now. The bot can't start
+anything on the Pi itself: it drops `control/update-request` (holding the
+chat id) into the folder it shares with the Pi, the systemd path unit
+`migros-mcp-update.path` sees the file and starts the update service, and
+`update.sh` answers in `control/update-result.json`. The bot reports that to
+the chat, also after the update restarted the bot.
 
 The Pi keeps only this folder: a partial clone (`--filter=blob:none`, no file
 contents of other folders are ever downloaded) with a sparse checkout of
@@ -182,9 +214,15 @@ sudo loginctl enable-linger $USER
 mkdir -p ~/.config/systemd/user
 cp ~/experiments/migros-mcp-pi/systemd/migros-mcp-update.* ~/.config/systemd/user/
 systemctl --user daemon-reload
-systemctl --user enable --now migros-mcp-update.timer
+systemctl --user enable --now migros-mcp-update.timer migros-mcp-update.path
 systemctl --user list-timers migros-mcp-update.timer
 ```
+
+`control/` is shared with the bot container, which runs as uid 1000, the
+first user on Raspberry Pi OS. It must belong to you, not to root: if Docker
+created it first (bind mounts create missing folders as root),
+`sudo chown -R $USER: ~/experiments/migros-mcp-pi/control`. `update.sh`
+creates it with the right owner before it starts the stack.
 
 Run it once by hand and read what it did:
 
@@ -199,7 +237,7 @@ journalctl --user -u migros-mcp-update.service -n 20
 |---|---|
 | Logs | `docker compose logs -f` (the bridge itself is silent) |
 | Sign out of Migros | `docker compose down`, `docker volume rm migros-mcp-pi_migros-data`, `docker compose up -d` |
-| Update by hand | `./scripts/update.sh` (the timer does this nightly) |
+| Update by hand | `/update` in Telegram, or `systemctl --user start migros-mcp-update.service` (the timer does this nightly) |
 | Debugging | temporarily change `--logLevel none` to `info` in the `Dockerfile`. It logs personal data: switch it back. |
 
 **Memory**: the bridge needs about 130 MB and each open Claude session one
