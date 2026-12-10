@@ -4,7 +4,7 @@
   "description": "Runs lewpgs/migros-mcp over HTTP on a Raspberry Pi, behind a Cloudflare Tunnel",
   "type": "module",
   "dependencies": {
-    "migros-mcp": "0.5.1",
+    "migros-mcp": "0.6.0",
     "supergateway": "4.4.0"
   }
 }
