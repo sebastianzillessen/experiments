@@ -267,7 +267,7 @@ const UPDATE_TEXT = {
   failed: (d) => `Update fehlgeschlagen (${d}).`,
 };
 
-/** Reports a finished /update, also after the update restarted this bot. */
+/** Reports a finished update, also after it restarted this bot. Nightly runs carry no chat: they go to every allowed user. */
 async function checkUpdateResult() {
   if (!existsSync(UPDATE_RESULT)) return;
   let result;
@@ -278,12 +278,14 @@ async function checkUpdateResult() {
     console.error(`update result unreadable: ${error.message}`);
     return;
   }
-  if (!ALLOWED_USERS.has(String(result.chatId))) return;
+  const chats = result.chatId == null ? [...ALLOWED_USERS] : [String(result.chatId)].filter((id) => ALLOWED_USERS.has(id));
   const text = (UPDATE_TEXT[result.outcome] ?? UPDATE_TEXT.failed)(result.detail ?? "");
   const hint = result.outcome === "unchanged" || result.outcome === "updated"
     ? ""
     : "\nDetails auf dem Pi: journalctl --user -u migros-mcp-update.service -n 50";
-  await reply(result.chatId, text + hint).catch((error) => console.error(`update report failed: ${error.message}`));
+  for (const chatId of chats) {
+    await reply(chatId, text + hint).catch((error) => console.error(`update report failed: ${error.message}`));
+  }
 }
 
 function checkReminders() {

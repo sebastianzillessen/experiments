@@ -5,8 +5,9 @@
 #
 # Runs nightly (migros-mcp-update.timer) or when the bot's /update command
 # drops control/update-request (migros-mcp-update.path). Every run writes
-# control/last-update.json (shown by /status); a run the bot asked for also
-# writes control/update-result.json, which the bot reports to that chat.
+# control/last-update.json (shown by /status), and control/update-result.json,
+# which the bot reports: to the chat that asked for /update, or for a nightly
+# run that changed or broke something, to every allowed user.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -25,7 +26,7 @@ report() {
   json=$(printf '{"chatId":%s,"outcome":"%s","detail":"%s","finishedAt":"%s"}' \
     "${chat:-null}" "$1" "$2" "$(date -Iseconds)")
   echo "$json" > control/last-update.json.tmp && mv control/last-update.json.tmp control/last-update.json
-  [ -n "$chat" ] || return 0
+  [ -n "$chat" ] || [ "$1" != unchanged ] || return 0
   echo "$json" > control/update-result.json.tmp && mv control/update-result.json.tmp control/update-result.json
 }
 trap 'status=$?; [ "$reported" = 1 ] || report failed "exit $status"' EXIT
