@@ -6,7 +6,7 @@
 import { renderList } from "./listimage.mjs";
 
 const MAX_CARDS = 5;
-const MAX_LIST = 50;
+const MAX_LIST = 100;
 // Telegram's limit is 4096 characters per message.
 const MESSAGE_LIMIT = 4000;
 
@@ -34,7 +34,7 @@ export const PRODUCT_TOOL = {
             price: { type: "string", description: 'z.B. "CHF 3.50", bei Aktion "CHF 2.80 statt 3.50"; in der Liste der Zeilenpreis' },
             detail: { type: "string", description: "Kurz: Grundpreis, Aktion, Herkunft oder warum es passt" },
             category: { type: "string", description: "Nur für die Liste: gruppiert lange Listen, z.B. Milchprodukte" },
-            image: { type: "string", description: "Feld image aus get_product_details oder get_recipe_products; sonst weglassen" },
+            image: { type: "string", description: "Feld image aus get_product_details oder get_recipe_products, auch in der Liste; sonst weglassen" },
             url: { type: "string", description: "Produktlink, nur wenn ein Tool ihn geliefert hat" },
           },
           required: ["name"],
@@ -160,7 +160,10 @@ export async function sendProducts(telegram, chatId, input, render = renderList)
 
   const hint = await telegram("sendMessage", { chat_id: chatId, text: "🖼 Bild mit Produktfotos wird erstellt, das dauert einen Moment …" });
   const picture = render({ title: input.title, total: input.total, products })
-    .then((images) => telegram(...photoUpload(chatId, images)))
+    .then(async (images) => {
+      // An album holds at most 10 pictures.
+      for (let i = 0; i < images.length; i += 10) await telegram(...photoUpload(chatId, images.slice(i, i + 10)));
+    })
     .catch((error) => console.error(`list picture failed: ${error.message}`))
     .finally(() => telegram("deleteMessage", { chat_id: chatId, message_id: hint?.message_id }).catch(() => {}));
   return { shown: messages.length, picture };

@@ -56,7 +56,7 @@ Antworte auf Deutsch, kurz und gut lesbar auf dem Handy:
 - Lange Listen nach Kategorien gruppieren, Kategorie als eigene Zeile mit Doppelpunkt.
 - Preise als "CHF 3.50".
 
-Stellst du konkrete Produkte vor oder zeigst Warenkorb, Bestellung oder Kassenbon, nutze show_products statt einer Textliste: wenige Produkte als Karten, viele als Liste. Ein Bild für die Karten gibt es aus get_product_details (Feld image); hol es nur für die Produkte, die du als Karte zeigst.
+Stellst du konkrete Produkte vor oder zeigst Warenkorb, Bestellung oder Kassenbon, nutze show_products statt einer Textliste: wenige Produkte als Karten, viele als Liste. Gib bei jedem Produkt das Feld image aus get_product_details mit, auch in der Liste: der Bot zeigt daraus kleine Produktfotos.
 
 Ändere den Warenkorb nur, wenn ausdrücklich darum gebeten wird. Ist ein Produkt mehrdeutig, frag nach statt zu raten.
 Bestellen und bezahlen kannst du nicht: dafür gibt es get_checkout_link.
