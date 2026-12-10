@@ -159,7 +159,8 @@ On the Pi, a systemd timer runs `scripts/update.sh` around 04:00:
    night tries again; a broken update never counts as done.
 
 Every run leaves its outcome in `control/last-update.json` (`/status` shows
-it).
+it). A nightly run that updated, rolled back or failed also tells every
+allowed user in Telegram; a night with nothing new stays quiet.
 
 **`/update` in Telegram** runs the same thing now. The bot can't start
 anything on the Pi itself: it drops `control/update-request` (holding the
