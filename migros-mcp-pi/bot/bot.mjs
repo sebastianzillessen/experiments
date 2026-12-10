@@ -82,11 +82,11 @@ function nowBlock() {
   return { type: "text", text: `Jetzt in Zürich: ${formatZurich(Date.now())}` };
 }
 
+/** body is JSON, or FormData for uploads (list pictures). */
 async function telegram(method, body) {
   const response = await fetch(`${TELEGRAM_API}/${method}`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
+    ...(body instanceof FormData ? { body } : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
   });
   const data = await response.json();
   if (!data.ok) throw new Error(`telegram ${method}: ${data.description}`);

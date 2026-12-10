@@ -1,6 +1,9 @@
 // Products for Telegram: Claude calls show_products. A few products become
 // cards (one message each, a photo when migros-mcp gave a picture); many,
-// like a basket, become one list message.
+// like a basket, become a list drawn as a picture, with a small product image
+// per row. If drawing fails the list goes out as text.
+
+import { renderList } from "./listimage.mjs";
 
 const MAX_CARDS = 5;
 const MAX_LIST = 50;
@@ -104,11 +107,13 @@ function chunks(lines) {
 
 const textMessage = (chatId, text) => ["sendMessage", { chat_id: chatId, text, parse_mode: "HTML", link_preview_options: { is_disabled: true } }];
 
-/** Telegram calls as [method, body]. */
+const validProducts = (input) => (Array.isArray(input?.products) ? input.products : []).filter((product) => product?.name);
+const isListView = (input) => (input?.view ?? (validProducts(input).length > MAX_CARDS ? "list" : "cards")) === "list";
+
+/** Telegram calls as [method, body]; a list as text, the fallback when it can't be drawn. */
 export function productMessages(chatId, input) {
-  const products = (Array.isArray(input?.products) ? input.products : []).filter((product) => product?.name);
-  const view = input?.view ?? (products.length > MAX_CARDS ? "list" : "cards");
-  if (view === "list") {
+  const products = validProducts(input);
+  if (isListView(input)) {
     return chunks(listLines({ ...input, products: products.slice(0, MAX_LIST) })).map((text) => textMessage(chatId, text));
   }
   return products.slice(0, MAX_CARDS).map((product) => {
@@ -119,9 +124,32 @@ export function productMessages(chatId, input) {
   });
 }
 
-/** Sends the products; a photo Telegram can't fetch falls back to the text card. */
-export async function sendProducts(telegram, chatId, input) {
+/** Uploads list pictures: one photo, or an album of up to 10. */
+export function photoUpload(chatId, images) {
+  const form = new FormData();
+  form.append("chat_id", String(chatId));
+  const file = (image) => new Blob([image], { type: "image/jpeg" });
+  if (images.length === 1) {
+    form.append("photo", file(images[0]), "liste.jpg");
+    return ["sendPhoto", form];
+  }
+  form.append("media", JSON.stringify(images.map((_, i) => ({ type: "photo", media: `attach://page${i}` }))));
+  images.forEach((image, i) => form.append(`page${i}`, file(image), `liste-${i + 1}.jpg`));
+  return ["sendMediaGroup", form];
+}
+
+/** Sends the products; a photo Telegram can't fetch, or a list that can't be drawn, goes out as text. */
+export async function sendProducts(telegram, chatId, input, render = renderList) {
   const messages = productMessages(chatId, input);
+  const products = validProducts(input).slice(0, MAX_LIST);
+  if (products.length && isListView(input)) {
+    try {
+      await telegram(...photoUpload(chatId, await render({ title: input.title, total: input.total, products })));
+      return 1;
+    } catch (error) {
+      console.error(`list picture failed: ${error.message}`);
+    }
+  }
   for (const [method, body] of messages) {
     try {
       await telegram(method, body);

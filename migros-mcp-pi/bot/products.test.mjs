@@ -70,3 +70,24 @@ test("a photo Telegram can't fetch is sent as text", async () => {
   assert.equal(sent[0][0], "sendMessage");
   assert.match(sent[0][1], /Vollmilch/);
 });
+
+test("a list goes out as one uploaded picture, or an album for several pages", async () => {
+  const calls = [];
+  const telegram = async (method, body) => calls.push([method, body]);
+  await sendProducts(telegram, 42, { products: many(8) }, async () => [Buffer.from("a")]);
+  await sendProducts(telegram, 42, { products: many(8) }, async () => [Buffer.from("a"), Buffer.from("b")]);
+  assert.deepEqual(calls.map(([method]) => method), ["sendPhoto", "sendMediaGroup"]);
+  assert.ok(calls[0][1] instanceof FormData);
+  assert.equal(JSON.parse(calls[1][1].get("media")).length, 2);
+});
+
+test("a list that can't be drawn goes out as text", async () => {
+  const calls = [];
+  const telegram = async (method, body) => calls.push([method, body]);
+  await sendProducts(telegram, 42, { products: many(8) }, async () => {
+    throw new Error("no fonts");
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], "sendMessage");
+  assert.match(calls[0][1].text, /Produkt 7/);
+});

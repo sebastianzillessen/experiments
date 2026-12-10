@@ -38,7 +38,8 @@ services:
     depends_on:
       migros-mcp:
         condition: service_healthy
-    mem_limit: 160m
+    # Drawing a list picture (sharp) briefly needs about 100 MB more.
+    mem_limit: 256m
 
   cloudflared:
     image: cloudflare/cloudflared:2026.12.0
