@@ -2,5 +2,14 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "config:recommended"
+  ],
+  "packageRules": [
+    {
+      "description": "xlsx stays at 0.18.5: the replacement @e965/xlsx broke the Cloudflare build (#129).",
+      "matchPackageNames": [
+        "xlsx"
+      ],
+      "enabled": false
+    }
   ]
 }
