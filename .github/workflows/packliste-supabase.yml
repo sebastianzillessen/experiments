@@ -33,7 +33,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
         with:
-          version: 2.116.0
+          version: 2.122.1
 
       # `supabase db push` refuses to run when the remote history holds
       # versions missing locally, so push from a project with all three
