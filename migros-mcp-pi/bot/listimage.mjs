@@ -75,7 +75,7 @@ function pageSvg(rows, { title, total, page, pageCount }) {
   let y = PAD;
   if (title && page === 0) {
     const suffix = pageCount > 1 ? ` (${page + 1}/${pageCount})` : "";
-    parts.push(`<text x="${PAD}" y="${y + 40}" font-size="32" font-weight="bold" fill="#1a1a1a">${escapeXml(clip(title, 40) + suffix)}</text>`);
+    parts.push(`<text x="${PAD}" y="${y + 40}" font-size="28" font-weight="bold" fill="#1a1a1a">${escapeXml(clip(title, 44 - suffix.length) + suffix)}</text>`);
     y += TITLE_H;
   } else if (pageCount > 1) {
     parts.push(`<text x="${PAD}" y="${y + 28}" font-size="22" fill="#888">${page + 1}/${pageCount}</text>`);
@@ -94,7 +94,7 @@ function pageSvg(rows, { title, total, page, pageCount }) {
     parts.push(`<rect x="${PAD}" y="${y + (ROW - THUMB_H) / 2}" width="${THUMB_W}" height="${THUMB_H}" rx="8" fill="#f2f2f2"/>`);
     thumbs.push({ url: product.image, top: Math.round(y + (ROW - THUMB_H) / 2), left: PAD });
     const nameY = product.detail ? y + 36 : y + 50;
-    parts.push(`<text x="${textX}" y="${nameY}" font-size="24" fill="#1a1a1a"><tspan font-weight="bold">${escapeXml(quantity)}</tspan><tspan dx="${quantity ? 8 : 0}">${escapeXml(clip(product.name, 42))}</tspan></text>`);
+    parts.push(`<text x="${textX}" y="${nameY}" font-size="24" fill="#1a1a1a"><tspan font-weight="bold">${escapeXml(quantity)}</tspan><tspan dx="${quantity ? 8 : 0}">${escapeXml(clip(product.name, 42 - Math.max(0, String(product.price ?? "").length - 10)))}</tspan></text>`);
     if (product.detail) parts.push(`<text x="${textX}" y="${y + 64}" font-size="19" fill="#777">${escapeXml(clip(product.detail, 58))}</text>`);
     if (product.price) parts.push(`<text x="${WIDTH - PAD}" y="${y + 50}" font-size="24" text-anchor="end" fill="#1a1a1a">${escapeXml(clip(product.price, 22))}</text>`);
     parts.push(`<line x1="${textX}" y1="${y + ROW}" x2="${WIDTH - PAD}" y2="${y + ROW}" stroke="#e6e6e6" stroke-width="1"/>`);

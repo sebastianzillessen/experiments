@@ -66,28 +66,42 @@ test("a photo Telegram can't fetch is sent as text", async () => {
     if (method === "sendPhoto") throw new Error("wrong file identifier");
     sent.push([method, body.text]);
   };
-  assert.equal(await sendProducts(telegram, 42, { products: [milk] }), 1);
+  assert.deepEqual(await sendProducts(telegram, 42, { products: [milk] }), { shown: 1, picture: null });
   assert.equal(sent[0][0], "sendMessage");
   assert.match(sent[0][1], /Vollmilch/);
 });
 
-test("a list goes out as one uploaded picture, or an album for several pages", async () => {
+test("a list goes out as text with a hint first, the picture after, then the hint is removed", async () => {
   const calls = [];
-  const telegram = async (method, body) => calls.push([method, body]);
-  await sendProducts(telegram, 42, { products: many(8) }, async () => [Buffer.from("a")]);
-  await sendProducts(telegram, 42, { products: many(8) }, async () => [Buffer.from("a"), Buffer.from("b")]);
-  assert.deepEqual(calls.map(([method]) => method), ["sendPhoto", "sendMediaGroup"]);
-  assert.ok(calls[0][1] instanceof FormData);
-  assert.equal(JSON.parse(calls[1][1].get("media")).length, 2);
+  const telegram = async (method, body) => {
+    calls.push([method, body]);
+    return { message_id: calls.length };
+  };
+  let draw;
+  const drawn = new Promise((resolve) => (draw = resolve));
+  const { shown, picture } = await sendProducts(telegram, 42, { products: many(8) }, () => drawn);
+  assert.equal(shown, 1);
+  assert.deepEqual(calls.map(([method]) => method), ["sendMessage", "sendMessage"]);
+  assert.match(calls[0][1].text, /Produkt 7/);
+  assert.match(calls[1][1].text, /dauert einen Moment/);
+
+  draw([Buffer.from("a"), Buffer.from("b")]);
+  await picture;
+  assert.deepEqual(calls.map(([method]) => method), ["sendMessage", "sendMessage", "sendMediaGroup", "deleteMessage"]);
+  assert.ok(calls[2][1] instanceof FormData);
+  assert.equal(JSON.parse(calls[2][1].get("media")).length, 2);
+  assert.equal(calls[3][1].message_id, 2);
 });
 
-test("a list that can't be drawn goes out as text", async () => {
+test("one page is one photo; a list that can't be drawn keeps the text and drops the hint", async () => {
   const calls = [];
-  const telegram = async (method, body) => calls.push([method, body]);
-  await sendProducts(telegram, 42, { products: many(8) }, async () => {
+  const telegram = async (method, body) => {
+    calls.push(method);
+    return { message_id: 1 };
+  };
+  await (await sendProducts(telegram, 42, { products: many(8) }, async () => [Buffer.from("a")])).picture;
+  await (await sendProducts(telegram, 42, { products: many(8) }, async () => {
     throw new Error("no fonts");
-  });
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0][0], "sendMessage");
-  assert.match(calls[0][1].text, /Produkt 7/);
+  })).picture;
+  assert.deepEqual(calls, ["sendMessage", "sendMessage", "sendPhoto", "deleteMessage", "sendMessage", "sendMessage", "deleteMessage"]);
 });
