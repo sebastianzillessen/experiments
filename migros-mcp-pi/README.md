@@ -121,11 +121,14 @@ Telegram → bot (polls Telegram, no open port) → Claude API (Sonnet)
   basket and the checkout link. Missed while the Pi was off: sent once, late,
   on the next start. Each message carries the current time as its own text
   block, so the system prompt and the tool list stay identical for caching.
-- **Product cards.** When Claude presents concrete products it calls the
-  bot's own `show_products` tool: one message per product (at most 5), a
-  photo with name, price, a short note and the Migros link. The picture is the
-  `image` that `get_product_details` returns since migros-mcp 0.6.0; without
-  one, or if Telegram can't fetch it, the card is text only.
+- **Product cards and lists.** When Claude presents products, or the basket,
+  an order or a receipt, it calls the bot's own `show_products` tool. Up to 5
+  products become cards: one message each, a photo with name, price, a short
+  note and the Migros link. The picture is the `image` that
+  `get_product_details` returns since migros-mcp 0.6.0; without one, or if
+  Telegram can't fetch it, the card is text only. More products become one
+  list message (up to 50): title, quantities, prices, grouped by category,
+  total at the end.
 - It reaches migros-mcp inside the Docker network, past Cloudflare: the
   sign-in protects the public hostname, not the internal one.
 - It never orders or pays (migros-mcp can't). Basket changes only on request.

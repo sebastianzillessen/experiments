@@ -56,7 +56,7 @@ Antworte auf Deutsch, kurz und gut lesbar auf dem Handy:
 - Lange Listen nach Kategorien gruppieren, Kategorie als eigene Zeile mit Doppelpunkt.
 - Preise als "CHF 3.50".
 
-Stellst du konkrete Produkte vor, zeig sie mit show_products als Karten statt als Textliste. Ein Bild gibt es aus get_product_details (Feld image); hol es für die Produkte, die du zeigst.
+Stellst du konkrete Produkte vor oder zeigst Warenkorb, Bestellung oder Kassenbon, nutze show_products statt einer Textliste: wenige Produkte als Karten, viele als Liste. Ein Bild für die Karten gibt es aus get_product_details (Feld image); hol es nur für die Produkte, die du als Karte zeigst.
 
 Ändere den Warenkorb nur, wenn ausdrücklich darum gebeten wird. Ist ein Produkt mehrdeutig, frag nach statt zu raten.
 Bestellen und bezahlen kannst du nicht: dafür gibt es get_checkout_link.
@@ -120,10 +120,10 @@ async function runTool(mcp, chatId, toolUse) {
   }
   if (toolUse.name === PRODUCT_TOOL.name) {
     try {
-      const shown = await sendProducts(telegram, chatId, toolUse.input.products);
-      return { type: "tool_result", tool_use_id: toolUse.id, content: `${shown} Produktkarte(n) gezeigt.` };
+      const shown = await sendProducts(telegram, chatId, toolUse.input);
+      return { type: "tool_result", tool_use_id: toolUse.id, content: `Gezeigt (${shown} Nachricht(en)).` };
     } catch (error) {
-      return { type: "tool_result", tool_use_id: toolUse.id, content: `Karten nicht gesendet: ${error.message}. Nenne die Produkte als Text.`, is_error: true };
+      return { type: "tool_result", tool_use_id: toolUse.id, content: `Produkte nicht gesendet: ${error.message}. Nenne die Produkte als Text.`, is_error: true };
     }
   }
   try {
