@@ -128,11 +128,13 @@ Telegram → bot (polls Telegram, no open port) → Claude API (Sonnet)
   `get_product_details` returns since migros-mcp 0.6.0; without one, or if
   Telegram can't fetch it, the card is text only. More products become a
   list (up to 50): title, quantities, prices, grouped by category,
-  total at the end. The bot draws that list as a picture (`listimage.mjs`,
-  sharp): per row a small product image, quantity, name, note and price; 12
-  rows per picture so Telegram doesn't shrink it, several pictures as an
-  album. Images come only from image.migros.ch. If drawing fails, the list
-  goes out as text, with links.
+  total at the end. That text list goes out at once, with a hint; then the
+  bot draws the list as a picture in the background (`listimage.mjs`,
+  sharp; 2 s and more on the Pi), so Claude's answer doesn't wait for it:
+  per row a small product image, quantity, name, note and price; 12 rows
+  per picture so Telegram doesn't shrink it, several pictures as an album.
+  The hint goes away when the picture is there, or when drawing fails.
+  Images come only from image.migros.ch.
 - It reaches migros-mcp inside the Docker network, past Cloudflare: the
   sign-in protects the public hostname, not the internal one.
 - It never orders or pays (migros-mcp can't). Basket changes only on request.

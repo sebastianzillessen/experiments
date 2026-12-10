@@ -120,8 +120,9 @@ async function runTool(mcp, chatId, toolUse) {
   }
   if (toolUse.name === PRODUCT_TOOL.name) {
     try {
-      const shown = await sendProducts(telegram, chatId, toolUse.input);
-      return { type: "tool_result", tool_use_id: toolUse.id, content: `Gezeigt (${shown} Nachricht(en)).` };
+      const { shown, picture } = await sendProducts(telegram, chatId, toolUse.input);
+      const note = picture ? " Ein Bild der Liste mit Produktfotos folgt von selbst; erwähne es nicht." : "";
+      return { type: "tool_result", tool_use_id: toolUse.id, content: `Gezeigt (${shown} Nachricht(en)).${note}` };
     } catch (error) {
       return { type: "tool_result", tool_use_id: toolUse.id, content: `Produkte nicht gesendet: ${error.message}. Nenne die Produkte als Text.`, is_error: true };
     }
