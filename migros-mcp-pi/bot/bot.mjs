@@ -10,6 +10,7 @@ import {
   formatZurich,
   runReminderTool,
 } from "./reminders.mjs";
+import { PRODUCT_TOOL, sendProducts } from "./products.mjs";
 import { statusText } from "./status.mjs";
 
 function required(name) {
@@ -54,6 +55,8 @@ Antworte auf Deutsch, kurz und gut lesbar auf dem Handy:
 - Listen mit einem Eintrag pro Zeile, beginnend mit "• ". Mengen vorne: "• 2× Vollmilch".
 - Lange Listen nach Kategorien gruppieren, Kategorie als eigene Zeile mit Doppelpunkt.
 - Preise als "CHF 3.50".
+
+Stellst du konkrete Produkte vor, zeig sie mit show_products als Karten statt als Textliste. Ein Bild gibt es aus get_product_details (Feld image); hol es für die Produkte, die du zeigst.
 
 Ändere den Warenkorb nur, wenn ausdrücklich darum gebeten wird. Ist ein Produkt mehrdeutig, frag nach statt zu raten.
 Bestellen und bezahlen kannst du nicht: dafür gibt es get_checkout_link.
@@ -115,6 +118,14 @@ async function runTool(mcp, chatId, toolUse) {
     const result = runReminderTool(reminders, chatId, toolUse.name, toolUse.input);
     return { type: "tool_result", tool_use_id: toolUse.id, content: result.text, is_error: result.isError === true };
   }
+  if (toolUse.name === PRODUCT_TOOL.name) {
+    try {
+      const shown = await sendProducts(telegram, chatId, toolUse.input.products);
+      return { type: "tool_result", tool_use_id: toolUse.id, content: `${shown} Produktkarte(n) gezeigt.` };
+    } catch (error) {
+      return { type: "tool_result", tool_use_id: toolUse.id, content: `Karten nicht gesendet: ${error.message}. Nenne die Produkte als Text.`, is_error: true };
+    }
+  }
   try {
     const result = await mcp.callTool({ name: toolUse.name, arguments: toolUse.input });
     const text = result.content
@@ -147,6 +158,7 @@ async function converse(chatId, messages) {
     const claudeTools = [
       ...tools.map((tool) => ({ name: tool.name, description: tool.description ?? "", input_schema: tool.inputSchema })),
       ...REMINDER_TOOLS,
+      PRODUCT_TOOL,
     ].sort((a, b) => a.name.localeCompare(b.name));
 
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
