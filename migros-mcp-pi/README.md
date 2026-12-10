@@ -121,6 +121,18 @@ Telegram → bot (polls Telegram, no open port) → Claude API (Sonnet)
   basket and the checkout link. Missed while the Pi was off: sent once, late,
   on the next start. Each message carries the current time as its own text
   block, so the system prompt and the tool list stay identical for caching.
+- **Product cards and lists.** When Claude presents products, or the basket,
+  an order or a receipt, it calls the bot's own `show_products` tool. Up to 5
+  products become cards: one message each, a photo with name, price, a short
+  note and the Migros link. The picture is the `image` that
+  `get_product_details` returns since migros-mcp 0.6.0; without one, or if
+  Telegram can't fetch it, the card is text only. More products become a
+  list (up to 50): title, quantities, prices, grouped by category,
+  total at the end. The bot draws that list as a picture (`listimage.mjs`,
+  sharp): per row a small product image, quantity, name, note and price; 12
+  rows per picture so Telegram doesn't shrink it, several pictures as an
+  album. Images come only from image.migros.ch. If drawing fails, the list
+  goes out as text, with links.
 - It reaches migros-mcp inside the Docker network, past Cloudflare: the
   sign-in protects the public hostname, not the internal one.
 - It never orders or pays (migros-mcp can't). Basket changes only on request.
@@ -139,7 +151,7 @@ Setup: create the bot with @BotFather (`/newbot`), get your id from
 `CLAUDE_API_TOKEN` into `.env`, then `docker compose up -d --build`. Write
 `/start` to the bot once.
 
-Tests: `cd bot && npm test` (reminder times and storage, `/status`).
+Tests: `cd bot && npm test` (reminder times and storage, `/status`, product cards and list pictures).
 
 ## Nightly updates
 
@@ -243,6 +255,7 @@ journalctl --user -u migros-mcp-update.service -n 20
 
 **Memory**: the bridge needs about 130 MB and each open Claude session one
 migros-mcp process of about 95 MB, closed after 10 idle minutes (the bot
-closes its session after every message). Caps: 512 MB migros-mcp, 160 MB bot,
-128 MB cloudflared, which fits a Pi 3 with 1 GB. The caps only work with
+closes its session after every message). Caps: 512 MB migros-mcp, 256 MB bot
+(drawing a list picture takes about 100 MB for a moment), 128 MB cloudflared,
+which fits a Pi 3 with 1 GB. The caps only work with
 `cgroup_enable=memory cgroup_memory=1` in `/boot/firmware/cmdline.txt`.

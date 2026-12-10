@@ -10,6 +10,7 @@ import {
   formatZurich,
   runReminderTool,
 } from "./reminders.mjs";
+import { PRODUCT_TOOL, sendProducts } from "./products.mjs";
 import { statusText } from "./status.mjs";
 
 function required(name) {
@@ -55,6 +56,8 @@ Antworte auf Deutsch, kurz und gut lesbar auf dem Handy:
 - Lange Listen nach Kategorien gruppieren, Kategorie als eigene Zeile mit Doppelpunkt.
 - Preise als "CHF 3.50".
 
+Stellst du konkrete Produkte vor oder zeigst Warenkorb, Bestellung oder Kassenbon, nutze show_products statt einer Textliste: wenige Produkte als Karten, viele als Liste. Ein Bild für die Karten gibt es aus get_product_details (Feld image); hol es nur für die Produkte, die du als Karte zeigst.
+
 Ändere den Warenkorb nur, wenn ausdrücklich darum gebeten wird. Ist ein Produkt mehrdeutig, frag nach statt zu raten.
 Bestellen und bezahlen kannst du nicht: dafür gibt es get_checkout_link.
 Verlangt Migros einen 2FA-Code, bitte um den aktuellen 6-stelligen Code aus der Authenticator-App.
@@ -79,11 +82,11 @@ function nowBlock() {
   return { type: "text", text: `Jetzt in Zürich: ${formatZurich(Date.now())}` };
 }
 
+/** body is JSON, or FormData for uploads (list pictures). */
 async function telegram(method, body) {
   const response = await fetch(`${TELEGRAM_API}/${method}`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
+    ...(body instanceof FormData ? { body } : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
   });
   const data = await response.json();
   if (!data.ok) throw new Error(`telegram ${method}: ${data.description}`);
@@ -114,6 +117,14 @@ async function runTool(mcp, chatId, toolUse) {
   if (REMINDER_TOOL_NAMES.has(toolUse.name)) {
     const result = runReminderTool(reminders, chatId, toolUse.name, toolUse.input);
     return { type: "tool_result", tool_use_id: toolUse.id, content: result.text, is_error: result.isError === true };
+  }
+  if (toolUse.name === PRODUCT_TOOL.name) {
+    try {
+      const shown = await sendProducts(telegram, chatId, toolUse.input);
+      return { type: "tool_result", tool_use_id: toolUse.id, content: `Gezeigt (${shown} Nachricht(en)).` };
+    } catch (error) {
+      return { type: "tool_result", tool_use_id: toolUse.id, content: `Produkte nicht gesendet: ${error.message}. Nenne die Produkte als Text.`, is_error: true };
+    }
   }
   try {
     const result = await mcp.callTool({ name: toolUse.name, arguments: toolUse.input });
@@ -147,6 +158,7 @@ async function converse(chatId, messages) {
     const claudeTools = [
       ...tools.map((tool) => ({ name: tool.name, description: tool.description ?? "", input_schema: tool.inputSchema })),
       ...REMINDER_TOOLS,
+      PRODUCT_TOOL,
     ].sort((a, b) => a.name.localeCompare(b.name));
 
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
