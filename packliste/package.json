@@ -27,7 +27,7 @@
     "@radix-ui/react-toast": "^1.2.6",
     "@supabase/supabase-js": "^2.106.1",
     "lucide-react": "^0.577.0",
-    "next-yak": "^9.4.2",
+    "next-yak": "^10.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-router-dom": "^7.0.0"
